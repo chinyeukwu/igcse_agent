@@ -91,10 +91,13 @@ Agentic AI Tutor is an intelligent tutoring system that helps IGCSE students mas
 
 ## Current State & Next Steps
 
-The app currently uses Streamlit with basic styling. **Phase 1** of the redesign is to:
-1. Migrate core pages (chatbot, student dashboard, quiz) to a custom HTML/CSS/JS frontend (or replace Streamlit with a modern web framework like SvelteKit or Next.js)
-2. Implement the rich green / burnt gold / black palette
-3. Audit for accessibility and dyslexia support
-4. Optimize for mobile
+The app uses a custom HTML/CSS/JS frontend served directly by FastAPI from
+`src/frontend/` (chat, login, quiz, student dashboard, profile, admin). The
+original Streamlit UI was retired once the migration completed.
+
+Remaining redesign work:
+1. Implement the rich green / burnt gold / black palette consistently across all pages
+2. Audit for accessibility and dyslexia support
+3. Optimize for mobile
 
 **Design system generation:** Run `/impeccable document` once the first pages are built to extract and codify the visual system (tokens, components, spacing scale) for consistency.

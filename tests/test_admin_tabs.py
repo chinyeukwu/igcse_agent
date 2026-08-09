@@ -5,14 +5,18 @@ Exercises AdminService directly (same style as test_phase5.py):
 - get_subject_mastery (heatmap)
 - get_weak_topics
 - PaperQuestion CRUD (list/create/update/delete)
+- get_recent_activity / get_class_performance / get_student_progress (reports)
+- rows_to_csv
 
-Run: python test_admin_tabs.py
+Run: python tests/test_admin_tabs.py
 """
 
 import sys
+import csv
 import json
 import random
 import string
+from io import StringIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -74,7 +78,7 @@ def main():
     init_database()
     db = get_session()
 
-    seed_quiz_data(db)
+    user = seed_quiz_data(db)
 
     # ---- A: subject mastery ----
     ok, mastery, err = AdminService.get_subject_mastery(db)
@@ -125,6 +129,60 @@ def main():
 
     ok, del_err2 = AdminService.delete_paper_question(db, qid)
     check("delete missing question returns not found", (not ok) and del_err2 == "Question not found")
+
+    # ---- B2: recent activity feed ----
+    ok, activity, err = AdminService.get_recent_activity(db, limit=5)
+    check("get_recent_activity succeeds", ok)
+    check("recent activity respects limit", len(activity) <= 5)
+    check("recent activity newest first",
+          [a["created_at"] for a in activity] == sorted((a["created_at"] for a in activity), reverse=True))
+    if activity:
+        first = activity[0]
+        check("activity row carries topic/score/username",
+              all(k in first for k in ("topic", "score", "username")))
+        check("activity timestamp is explicit UTC", str(first["created_at"]).endswith("Z"))
+
+    # ---- B2: class performance ----
+    ok, perf_all, err = AdminService.get_class_performance(db)
+    check("get_class_performance succeeds", ok)
+    subjects_all = {p["subject"] for p in perf_all}
+    check("class performance covers Maths and Science",
+          {"Maths", "Science"}.issubset(subjects_all))
+
+    ok, perf_maths, err = AdminService.get_class_performance(db, subject="Maths")
+    check("subject filter keeps Maths", all(p["subject"] == "Maths" for p in perf_maths))
+    check("subject filter excludes Science", "Science" not in {p["subject"] for p in perf_maths})
+
+    ok, perf_recent, err = AdminService.get_class_performance(db, days=1)
+    check("days filter never widens the result set", len(perf_recent) <= len(perf_all))
+    check("days filter still includes just-seeded rows",
+          ("Maths", "Algebra") in {(p["subject"], p["topic"]) for p in perf_recent})
+
+    # ---- B2: student progress ----
+    ok, progress, err = AdminService.get_student_progress(db, user.id)
+    check("get_student_progress succeeds", ok)
+    check("progress returns the seeded quizzes", len(progress) == 5)
+    check("progress is chronological",
+          [p["date"] for p in progress] == sorted(p["date"] for p in progress))
+    if progress:
+        check("progress tracks a running average",
+              abs(progress[-1]["running_average"] - (sum(p["score"] for p in progress) / len(progress))) < 0.01)
+
+    ok, missing_progress, prog_err = AdminService.get_student_progress(db, 999999999)
+    check("progress for unknown user returns not found",
+          (not ok) and prog_err == "User not found")
+
+    # ---- B2: CSV rendering ----
+    csv_text = AdminService.rows_to_csv(
+        [{"topic": "Algebra, basics", "score": 90}], ["topic", "score"]
+    )
+    parsed = list(csv.reader(StringIO(csv_text)))
+    check("csv writes a header row", parsed[0] == ["topic", "score"])
+    check("csv escapes embedded commas", parsed[1] == ["Algebra, basics", "90"])
+
+    csv_missing = AdminService.rows_to_csv([{"topic": "Algebra"}], ["topic", "score"])
+    check("csv renders missing values as empty",
+          list(csv.reader(StringIO(csv_missing)))[1] == ["Algebra", ""])
 
     print("=" * 60)
     print(f"Result: {passed} passed, {failed} failed")

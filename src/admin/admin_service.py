@@ -823,3 +823,140 @@ class AdminService:
         except Exception as e:
             db_session.rollback()
             return False, f"Error deleting question: {str(e)}"
+
+    # ===== Activity feed & reports (Part B2) =====
+
+    @staticmethod
+    def _utc_iso(dt) -> Optional[str]:
+        """ISO-format a naive UTC datetime with an explicit Z suffix.
+
+        Timestamps are stored UTC-naive, so a bare isoformat() has no offset and
+        JavaScript's Date() would parse it as local time. The Z makes it explicit.
+        """
+        return dt.isoformat() + "Z" if dt else None
+
+    @staticmethod
+    def get_recent_activity(db_session, limit: int = 10) -> Tuple[bool, List[Dict], str]:
+        """Most recent quiz completions across all users, newest first.
+
+        Returns a list of {user_id, username, full_name, subject, topic,
+        difficulty, score, created_at} for the activity feed.
+        """
+        try:
+            rows = (
+                db_session.query(QuizHistory, User)
+                .join(User, User.id == QuizHistory.user_id)
+                .order_by(QuizHistory.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+
+            return True, [
+                {
+                    "user_id": user.id,
+                    "username": user.username,
+                    "full_name": user.full_name,
+                    "subject": quiz.subject,
+                    "topic": quiz.topic or "General",
+                    "difficulty": quiz.difficulty,
+                    "score": round(float(quiz.score or 0), 2),
+                    "created_at": AdminService._utc_iso(quiz.created_at),
+                }
+                for quiz, user in rows
+            ], ""
+        except Exception as e:
+            return False, [], f"Error loading recent activity: {str(e)}"
+
+    @staticmethod
+    def get_class_performance(
+        db_session, subject: Optional[str] = None, days: Optional[int] = None
+    ) -> Tuple[bool, List[Dict], str]:
+        """Average score per subject/topic across all students.
+
+        Optionally filtered to a single subject and/or the last `days` days.
+        Returns a list of {subject, topic, avg_score, attempts, students}
+        ordered by subject then descending average score.
+        """
+        try:
+            query = db_session.query(
+                QuizHistory.subject,
+                QuizHistory.topic,
+                func.avg(QuizHistory.score).label("avg_score"),
+                func.count(QuizHistory.id).label("attempts"),
+                func.count(func.distinct(QuizHistory.user_id)).label("students"),
+            )
+
+            if subject:
+                query = query.filter(QuizHistory.subject == subject)
+            if days:
+                query = query.filter(QuizHistory.created_at >= datetime.utcnow() - timedelta(days=days))
+
+            rows = query.group_by(QuizHistory.subject, QuizHistory.topic).all()
+
+            performance = [
+                {
+                    "subject": subj,
+                    "topic": topic or "General",
+                    "avg_score": round(float(avg_score or 0), 2),
+                    "attempts": attempts,
+                    "students": students,
+                }
+                for subj, topic, avg_score, attempts, students in rows
+            ]
+            performance.sort(key=lambda x: (x["subject"], -x["avg_score"]))
+            return True, performance, ""
+        except Exception as e:
+            return False, [], f"Error computing class performance: {str(e)}"
+
+    @staticmethod
+    def get_student_progress(
+        db_session, user_id: int, days: Optional[int] = None
+    ) -> Tuple[bool, List[Dict], str]:
+        """One student's quiz history in chronological order, with a running average.
+
+        Returns a list of {date, subject, topic, difficulty, score,
+        running_average, time_taken_seconds}.
+        """
+        try:
+            user = db_session.query(User).filter(User.id == user_id).first()
+            if not user:
+                return False, [], "User not found"
+
+            query = db_session.query(QuizHistory).filter(QuizHistory.user_id == user_id)
+            if days:
+                query = query.filter(QuizHistory.created_at >= datetime.utcnow() - timedelta(days=days))
+
+            quizzes = query.order_by(QuizHistory.created_at.asc()).all()
+
+            progress = []
+            total = 0.0
+            for index, quiz in enumerate(quizzes, start=1):
+                score = float(quiz.score or 0)
+                total += score
+                progress.append({
+                    "date": AdminService._utc_iso(quiz.created_at),
+                    "subject": quiz.subject,
+                    "topic": quiz.topic or "General",
+                    "difficulty": quiz.difficulty,
+                    "score": round(score, 2),
+                    "running_average": round(total / index, 2),
+                    "time_taken_seconds": quiz.time_taken_seconds,
+                })
+
+            return True, progress, ""
+        except Exception as e:
+            return False, [], f"Error computing student progress: {str(e)}"
+
+    @staticmethod
+    def rows_to_csv(rows: List[Dict], columns: List[str]) -> str:
+        """Render a list of dicts as CSV using the stdlib writer.
+
+        Uses csv.writer rather than string concatenation so values containing
+        commas, quotes or newlines are escaped correctly.
+        """
+        output = StringIO()
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow(["" if row.get(col) is None else row.get(col) for col in columns])
+        return output.getvalue()

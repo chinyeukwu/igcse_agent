@@ -8,24 +8,20 @@
 & c:\projects\agenticaitutor\mytutor\Scripts\Activate.ps1
 ```
 
-### Start Development Servers
+### Start the Development Server
 
-**Terminal 1 - FastAPI Backend:**
+FastAPI serves both the API and the HTML frontend, so only one process is needed:
+
 ```powershell
 cd c:\projects\agenticaitutor
 & c:\projects\agenticaitutor\mytutor\Scripts\Activate.ps1
 python -m uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-**Terminal 2 - Streamlit Frontend:**
-```powershell
-cd c:\projects\agenticaitutor
-& c:\projects\agenticaitutor\mytutor\Scripts\Activate.ps1
-streamlit run src/frontend/chatbot_streamlit.py
-```
+Or use `./run_backend.ps1`.
 
 ### Access Points
-- **UI**: http://localhost:8501
+- **UI**: http://localhost:8000 (also `/login`, `/quiz`, `/dashboard`, `/profile`, `/admin`)
 - **API Docs**: http://localhost:8000/docs
 - **Database**: `data/igcse_tutor.db`
 
@@ -99,11 +95,12 @@ curl -X POST http://localhost:8000/auth/logout \
 - `src/config.py` - Configuration management
 
 ### UI
-- `src/frontend/auth_pages.py` - Login/signup Streamlit pages
-- `src/frontend/chatbot_streamlit.py` - Main Streamlit app
+- `src/frontend/login_page.html` - Login / signup page
+- `src/frontend/chat_interface.html` - Main chat interface
+- `src/frontend/auth.js` - Token storage and the authenticated fetch wrapper
 
 ### Testing
-- `test_phase1.py` - Automated test suite
+- `tests/test_phase1.py` - Automated test suite
 
 ---
 
@@ -172,9 +169,10 @@ pip install bcrypt email-validator
 - Must include uppercase + lowercase + digit
 - Example: `SecurePass123`
 
-### Streamlit can't connect to API
+### Browser can't reach the API
 - Verify FastAPI is running (`uvicorn` terminal active)
-- Check FASTAPI_URL matches API port (default 8000)
+- The UI is served by FastAPI itself, so use the same origin (default port 8000)
+- Check the browser console for failed `fetch` calls
 - Check firewall/network connectivity
 
 ---
@@ -349,8 +347,8 @@ LOG_LEVEL=INFO
 1. Check troubleshooting section above
 2. Verify virtual environment is activated
 3. Check terminal for error messages
-4. Run `test_phase1.py` to diagnose issues
-5. Review PHASE1_SETUP_GUIDE.md for detailed info
+4. Run `python tests/test_phase1.py` to diagnose issues
+5. Review the README for architecture and route details
 
 **For improvements:**
 - Phase 2 implementations documented in todo list

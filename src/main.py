@@ -9,11 +9,11 @@ import sys
 import os
 import time
 import re
-from typing import Optional
+from typing import Optional, List, Dict
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, status, Depends, HTTPException, Header, Request
-from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -469,7 +469,6 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:8000",
         "http://127.0.0.1:8000",
-        "http://localhost:8501",
         "http://192.168.0.109:8000",
     ],
     allow_credentials=True,
@@ -3428,6 +3427,99 @@ async def admin_delete_question(
         code = status.HTTP_404_NOT_FOUND if error == "Question not found" else status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=error)
     return JSONResponse(status_code=status.HTTP_200_OK, content={"message": "Question deleted"})
+
+
+# ===== Activity feed & CSV reports (Part B2) =====
+
+def _csv_response(rows: List[Dict], columns: List[str], filename: str) -> StreamingResponse:
+    """Return rows as a downloadable CSV attachment."""
+    csv_text = AdminService.rows_to_csv(rows, columns)
+    return StreamingResponse(
+        iter([csv_text]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/admin/activity/recent", status_code=status.HTTP_200_OK)
+async def admin_recent_activity(
+    limit: int = 10,
+    current_user=Depends(get_current_user),
+):
+    """Most recent quiz completions across all students. Admin only."""
+    db_session = get_session()
+    _require_admin(current_user, db_session)
+    success, data, error = AdminService.get_recent_activity(db_session, limit=limit)
+    if not success:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error)
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"activity": data})
+
+
+@app.get("/admin/reports/class-performance", status_code=status.HTTP_200_OK)
+async def admin_report_class_performance(
+    subject: Optional[str] = None,
+    days: Optional[int] = None,
+    format: str = "json",
+    current_user=Depends(get_current_user),
+):
+    """Average score per subject/topic, optionally filtered. Admin only."""
+    db_session = get_session()
+    _require_admin(current_user, db_session)
+    success, data, error = AdminService.get_class_performance(db_session, subject=subject, days=days)
+    if not success:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error)
+    if format == "csv":
+        return _csv_response(
+            data,
+            ["subject", "topic", "avg_score", "attempts", "students"],
+            "class-performance.csv",
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"performance": data})
+
+
+@app.get("/admin/reports/student-progress", status_code=status.HTTP_200_OK)
+async def admin_report_student_progress(
+    user_id: int,
+    days: Optional[int] = None,
+    format: str = "json",
+    current_user=Depends(get_current_user),
+):
+    """One student's quiz history over time. Admin only."""
+    db_session = get_session()
+    _require_admin(current_user, db_session)
+    success, data, error = AdminService.get_student_progress(db_session, user_id, days=days)
+    if not success:
+        code = status.HTTP_404_NOT_FOUND if error == "User not found" else status.HTTP_500_INTERNAL_SERVER_ERROR
+        raise HTTPException(status_code=code, detail=error)
+    if format == "csv":
+        return _csv_response(
+            data,
+            ["date", "subject", "topic", "difficulty", "score", "running_average", "time_taken_seconds"],
+            f"student-{user_id}-progress.csv",
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"progress": data})
+
+
+@app.get("/admin/reports/weak-topics", status_code=status.HTTP_200_OK)
+async def admin_report_weak_topics(
+    threshold: float = 70.0,
+    limit: int = 100,
+    format: str = "json",
+    current_user=Depends(get_current_user),
+):
+    """Downloadable version of the weak-topics analysis. Admin only."""
+    db_session = get_session()
+    _require_admin(current_user, db_session)
+    success, data, error = AdminService.get_weak_topics(db_session, threshold=threshold, limit=limit)
+    if not success:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error)
+    if format == "csv":
+        return _csv_response(
+            data,
+            ["subject", "topic", "avg_score", "attempts", "students"],
+            "weak-topics.csv",
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"weak_topics": data})
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)
