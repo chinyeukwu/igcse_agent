@@ -536,6 +536,27 @@
             max-width: 300px;
         }
 
+        /* ===== Severity badges ===== */
+        .badge {
+            display: inline-block;
+            padding: 2px var(--space-sm);
+            border-radius: var(--radius-sm);
+            font-size: 12px;
+            font-weight: var(--font-weight-semibold);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #fff;
+        }
+
+        .badge--high { background-color: var(--color-error); }
+        .badge--medium { background-color: var(--color-warning); }
+        .badge--low { background-color: var(--color-success); }
+
+        /* Muted placeholder text for loading and empty states */
+        .muted {
+            color: var(--color-text-muted);
+        }
+
         /* ===== Hidden ===== */
         .hidden {
             display: none !important;
@@ -643,6 +664,8 @@
                 <li class="admin-tabs__tab" data-tab="students">Students</li>
                 <li class="admin-tabs__tab" data-tab="quizzes">Quizzes</li>
                 <li class="admin-tabs__tab" data-tab="reports">Reports</li>
+                <li class="admin-tabs__tab" data-tab="security">Security</li>
+                <li class="admin-tabs__tab" data-tab="system">System</li>
             </ul>
         </div>
 
@@ -702,40 +725,8 @@
                 <!-- Activity Feed -->
                 <div class="card">
                     <h3 class="card__title">Recent Activity</h3>
-                    <div class="activity-item">
-                        <div class="activity-item__info">
-                            <h4>Sarah Johnson</h4>
-                            <div class="activity-item__meta">Completed Photosynthesis quiz • 10 min ago</div>
-                        </div>
-                        <div class="activity-item__score">92%</div>
-                    </div>
-                    <div class="activity-item">
-                        <div class="activity-item__info">
-                            <h4>Marcus Chen</h4>
-                            <div class="activity-item__meta">Completed Quadratic Equations quiz • 15 min ago</div>
-                        </div>
-                        <div class="activity-item__score">78%</div>
-                    </div>
-                    <div class="activity-item">
-                        <div class="activity-item__info">
-                            <h4>Emma Williams</h4>
-                            <div class="activity-item__meta">Completed Romeo and Juliet Analysis quiz • 28 min ago</div>
-                        </div>
-                        <div class="activity-item__score">85%</div>
-                    </div>
-                    <div class="activity-item">
-                        <div class="activity-item__info">
-                            <h4>David Kumar</h4>
-                            <div class="activity-item__meta">Completed Newton's Laws quiz • 35 min ago</div>
-                        </div>
-                        <div class="activity-item__score">88%</div>
-                    </div>
-                    <div class="activity-item">
-                        <div class="activity-item__info">
-                            <h4>Lisa Thompson</h4>
-                            <div class="activity-item__meta">Completed French Vocabulary quiz • 42 min ago</div>
-                        </div>
-                        <div class="activity-item__score">71%</div>
+                    <div id="activity-feed">
+                        <p class="muted">Loading…</p>
                     </div>
                 </div>
             </section>
@@ -800,41 +791,119 @@
                 <div class="card">
                     <h3 class="card__title">Class Performance Summary</h3>
                     <div class="form-group">
-                        <label>Subject</label>
-                        <select>
-                            <option>All Subjects</option>
-                            <option>Maths</option>
-                            <option>English</option>
-                            <option>Science</option>
-                            <option>French</option>
-                            <option>Fine Arts</option>
+                        <label for="report-subject">Subject</label>
+                        <select id="report-subject">
+                            <option value="">All Subjects</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Date Range</label>
-                        <select>
-                            <option>Last 7 days</option>
-                            <option>Last 30 days</option>
-                            <option>Last 90 days</option>
-                            <option>All time</option>
+                        <label for="report-range">Date Range</label>
+                        <select id="report-range">
+                            <option value="7">Last 7 days</option>
+                            <option value="30" selected>Last 30 days</option>
+                            <option value="90">Last 90 days</option>
+                            <option value="">All time</option>
                         </select>
                     </div>
-                    <button class="btn-primary">Generate PDF</button>
+                    <button class="btn-primary" id="report-class-btn">Download CSV</button>
+                    <p class="muted" style="margin-top: var(--space-md);">Average score per topic across all students.</p>
                 </div>
 
                 <div class="card">
                     <h3 class="card__title">Student Progress Trend</h3>
                     <div class="form-group">
-                        <label>Student</label>
-                        <input type="text" placeholder="Search student...">
+                        <label for="report-student">Student</label>
+                        <input type="text" id="report-student" list="report-student-list" placeholder="Search student...">
+                        <datalist id="report-student-list"></datalist>
                     </div>
-                    <button class="btn-primary">Generate Report</button>
+                    <button class="btn-primary" id="report-student-btn">Download CSV</button>
+                    <p class="muted" style="margin-top: var(--space-md);">Every quiz that student has taken, oldest first, with a running average.</p>
                 </div>
 
                 <div class="card">
                     <h3 class="card__title">Weak Topics Analysis</h3>
-                    <button class="btn-primary">Export Analysis</button>
-                    <p style="margin-top: var(--space-md); color: var(--color-text-muted);">Identifies topics where students consistently score below 70%.</p>
+                    <button class="btn-primary" id="report-weak-btn">Download CSV</button>
+                    <p class="muted" style="margin-top: var(--space-md);">Identifies topics where students consistently score below 70%.</p>
+                </div>
+            </section>
+
+            <!-- Security Tab -->
+            <section class="admin-section" data-section="security">
+                <h2>Security Monitor</h2>
+
+                <div class="grid grid--2col">
+                    <div class="metric">
+                        <div class="metric__value" id="security-total">…</div>
+                        <div class="metric__label">Total Alerts</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric__value" id="security-critical">…</div>
+                        <div class="metric__label">Critical (High Severity)</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3 class="card__title">Alert Details</h3>
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Severity</th>
+                                <th>Type</th>
+                                <th>User</th>
+                                <th>When</th>
+                                <th>Query</th>
+                            </tr>
+                        </thead>
+                        <tbody id="security-alerts-body">
+                            <tr><td colspan="5" class="muted">Loading…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- System Tab -->
+            <section class="admin-section" data-section="system">
+                <h2>System Statistics</h2>
+
+                <div class="card">
+                    <h3 class="card__title">Cache</h3>
+                    <div class="grid grid--3col">
+                        <div class="metric">
+                            <div class="metric__value" id="cache-entries">…</div>
+                            <div class="metric__label">Cache Entries</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric__value" id="cache-size">…</div>
+                            <div class="metric__label">Cache Size</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric__value" id="cache-expired">…</div>
+                            <div class="metric__label">Expired Entries</div>
+                        </div>
+                    </div>
+                    <button class="btn-secondary" id="clear-cache-btn" style="margin-top: var(--space-lg);">Clear Cache Older Than 7 Days</button>
+                </div>
+
+                <div class="card">
+                    <h3 class="card__title">Database</h3>
+                    <div class="grid grid--2col">
+                        <div class="metric">
+                            <div class="metric__value" id="db-users">…</div>
+                            <div class="metric__label">Users</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric__value" id="db-quizzes">…</div>
+                            <div class="metric__label">Quiz Attempts</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric__value" id="db-sessions">…</div>
+                            <div class="metric__label">Active Sessions</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric__value" id="db-audit-logs">…</div>
+                            <div class="metric__label">Audit Logs</div>
+                        </div>
+                    </div>
                 </div>
             </section>
         </main>
@@ -850,6 +919,26 @@
             <div id="student-detail">
                 <!-- Populated by JavaScript -->
             </div>
+
+            <div class="card" style="margin-top: var(--space-lg);">
+                <h3 class="card__title">Account Actions</h3>
+                <input type="hidden" id="action-user-id">
+                <div class="form-group">
+                    <label for="action-type">Action</label>
+                    <select id="action-type">
+                        <option value="enable">Enable account</option>
+                        <option value="disable">Disable account</option>
+                        <option value="deactivate">Deactivate (ends all sessions)</option>
+                        <option value="reset_password">Flag for password reset</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="action-reason">Reason (optional)</label>
+                    <textarea id="action-reason" rows="2" style="width:100%;"></textarea>
+                </div>
+                <button class="btn-danger" id="action-submit-btn">Apply Action</button>
+            </div>
+
             <div class="modal__actions">
                 <button class="btn-secondary" id="student-modal-close-btn">Close</button>
             </div>
@@ -860,7 +949,7 @@
     <div class="modal" id="quiz-modal">
         <div class="modal__content">
             <div class="modal__header">
-                <h2 class="modal__title">Create/Edit Quiz</h2>
+                <h2 class="modal__title" id="quiz-modal-title">Create/Edit Quiz</h2>
                 <button class="modal__close" id="quiz-modal-close">&times;</button>
             </div>
             <form id="quiz-form">
@@ -913,15 +1002,27 @@
         const tabs = document.querySelectorAll('.admin-tabs__tab');
         const sections = document.querySelectorAll('.admin-section');
 
+        // Tabs whose data is fetched on first activation rather than at page load,
+        // so the dashboard is not held up by requests the admin may never look at.
+        const TAB_LOADERS = {};
+        const loadedTabs = new Set();
+
         tabs.forEach(tab => {
             tab.addEventListener('click', () => {
                 const tabName = tab.dataset.tab;
+                const section = document.querySelector(`[data-section="${tabName}"]`);
+                if (!section) return;
 
                 tabs.forEach(t => t.classList.remove('active'));
                 tab.classList.add('active');
 
                 sections.forEach(s => s.classList.remove('active'));
-                document.querySelector(`[data-section="${tabName}"]`).classList.add('active');
+                section.classList.add('active');
+
+                if (TAB_LOADERS[tabName] && !loadedTabs.has(tabName)) {
+                    loadedTabs.add(tabName);
+                    TAB_LOADERS[tabName]();
+                }
             });
         });
 
@@ -945,14 +1046,89 @@
             const btn = e.target.closest('.view-student');
             if (!btn) return;
             const row = btn.closest('.student-row');
-            document.getElementById('student-detail').innerHTML = `
-                <h3>${row.cells[0].textContent}</h3>
-                <p><strong>Email:</strong> ${row.cells[1].textContent}</p>
-                <p><strong>Average Score:</strong> ${row.cells[2].textContent}</p>
-                <p><strong>Quizzes Completed:</strong> ${row.cells[3].textContent}</p>
-                <p><strong>Last Active:</strong> ${row.cells[4].textContent}</p>
-            `;
+            openStudentModal(row.dataset.studentId);
+        });
+
+        async function openStudentModal(userId) {
+            const detail = document.getElementById('student-detail');
+            document.getElementById('action-user-id').value = userId;
+            document.getElementById('action-reason').value = '';
+            detail.innerHTML = '<p class="muted">Loading…</p>';
             studentModal.classList.add('active');
+
+            try {
+                const resp = await AUTH.authFetch(`/admin/user/${userId}`);
+                if (!resp.ok) {
+                    detail.innerHTML = '<p class="muted">Could not load this student.</p>';
+                    return;
+                }
+                const u = await resp.json();
+
+                const quizzes = (u.recent_quizzes || []).map(q => `
+                    <tr>
+                        <td>${adminEsc(q.subject)}</td>
+                        <td>${adminEsc(q.difficulty)}</td>
+                        <td>${Math.round(q.score || 0)}%</td>
+                        <td>${relTime(q.created_at)}</td>
+                    </tr>`).join('')
+                    || '<tr><td colspan="4" class="muted">No quizzes yet.</td></tr>';
+
+                const activity = (u.recent_activity || []).slice(0, 5).map(a => `
+                    <li style="margin-bottom: var(--space-xs);">
+                        ${adminEsc(a.query_text)}
+                        <span class="muted">— ${relTime(a.timestamp)}</span>
+                    </li>`).join('')
+                    || '<li class="muted">No recorded activity.</li>';
+
+                detail.innerHTML = `
+                    <h3>${adminEsc(u.full_name || u.username)}</h3>
+                    <p><strong>Email:</strong> ${adminEsc(u.email)}</p>
+                    <p><strong>Status:</strong> ${u.is_active ? 'Active' : 'Disabled'}</p>
+                    <p><strong>Role:</strong> ${u.is_admin ? 'Admin' : 'Student'}</p>
+                    <p><strong>Joined:</strong> ${relTime(u.created_at)}</p>
+                    <p><strong>Last login:</strong> ${relTime(u.last_login)}</p>
+                    <p><strong>Average score:</strong> ${Math.round(u.average_score || 0)}%</p>
+
+                    <h4 style="margin-top: var(--space-lg);">Recent Quizzes</h4>
+                    <table class="table">
+                        <thead><tr><th>Subject</th><th>Difficulty</th><th>Score</th><th>When</th></tr></thead>
+                        <tbody>${quizzes}</tbody>
+                    </table>
+
+                    <h4 style="margin-top: var(--space-lg);">Recent Activity</h4>
+                    <ul style="padding-left: var(--space-lg);">${activity}</ul>
+                `;
+            } catch (err) {
+                console.error('Failed to load student detail', err);
+                detail.innerHTML = '<p class="muted">Could not load this student.</p>';
+            }
+        }
+
+        document.getElementById('action-submit-btn').addEventListener('click', async () => {
+            const userId = document.getElementById('action-user-id').value;
+            const action = document.getElementById('action-type').value;
+            const reason = document.getElementById('action-reason').value.trim();
+            if (!userId) return;
+            if (!confirm(`Apply "${action}" to this user?`)) return;
+
+            try {
+                const resp = await AUTH.authFetch(`/admin/user/${userId}/action`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, reason: reason || null }),
+                });
+                const body = await resp.json();
+                if (!resp.ok) {
+                    alert('Action failed: ' + (body.detail || resp.statusText));
+                    return;
+                }
+                alert(body.message || 'Action applied.');
+                studentModal.classList.remove('active');
+                loadAdminData();
+            } catch (err) {
+                console.error('User action failed', err);
+                alert('Action failed.');
+            }
         });
 
         studentModalClose.addEventListener('click', () => studentModal.classList.remove('active'));
@@ -1005,7 +1181,7 @@
             document.getElementById('q-difficulty').value = q ? (q.difficulty_level || 'medium') : 'medium';
             document.getElementById('q-type').value = q ? (q.question_type || 'short_answer') : 'short_answer';
             document.getElementById('q-marks').value = (q && q.marks_total != null) ? q.marks_total : '';
-            document.querySelector('.modal__title').textContent = q ? 'Edit Question' : 'Add Question';
+            document.getElementById('quiz-modal-title').textContent = q ? 'Edit Question' : 'Add Question';
             quizModal.classList.add('active');
         }
 
@@ -1076,13 +1252,184 @@
             return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
         function relTime(iso) {
-            if (!iso) return 'Never';
-            const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+            const stamp = parseStamp(iso);
+            if (stamp === null) return 'Never';
+            const days = Math.floor((Date.now() - stamp) / 86400000);
             if (days <= 0) return 'Today';
             if (days === 1) return 'Yesterday';
             if (days < 7) return days + ' days ago';
-            return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+            return new Date(stamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
         }
+
+        // Timestamps are stored UTC-naive. Without an explicit offset the browser
+        // would read them as local time, skewing every relative label. Returns null
+        // for anything unparseable — /admin/user/{id} sends the literal string
+        // "Never" for a user who has never logged in.
+        function parseStamp(iso) {
+            if (!iso) return null;
+            const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(iso);
+            const stamp = new Date(hasZone ? iso : iso + 'Z').getTime();
+            return Number.isNaN(stamp) ? null : stamp;
+        }
+
+        // Finer-grained than relTime() — the activity feed needs minutes and hours.
+        function relTimeFine(iso) {
+            const stamp = parseStamp(iso);
+            if (stamp === null) return 'Unknown';
+            const mins = Math.floor((Date.now() - stamp) / 60000);
+            if (mins < 1) return 'just now';
+            if (mins < 60) return mins + ' min ago';
+            const hours = Math.floor(mins / 60);
+            if (hours < 24) return hours + (hours === 1 ? ' hour ago' : ' hours ago');
+            return relTime(iso);
+        }
+
+        // The report endpoints need an Authorization header, so a plain <a href>
+        // cannot be used — fetch the blob and trigger the download from memory.
+        async function downloadCsv(url, filename) {
+            try {
+                const resp = await AUTH.authFetch(url);
+                if (!resp.ok) {
+                    alert('Download failed: ' + resp.statusText);
+                    return;
+                }
+                const blob = await resp.blob();
+                const objectUrl = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = objectUrl;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(objectUrl);
+            } catch (err) {
+                console.error('CSV download failed', err);
+                alert('Download failed.');
+            }
+        }
+
+        function renderActivity(items) {
+            const el = document.getElementById('activity-feed');
+            if (!items.length) {
+                el.innerHTML = '<p class="muted">No quiz activity yet.</p>';
+                return;
+            }
+            el.innerHTML = items.map(a => `
+                <div class="activity-item">
+                    <div class="activity-item__info">
+                        <h4>${adminEsc(a.full_name || a.username)}</h4>
+                        <div class="activity-item__meta">Completed ${adminEsc(a.topic)} quiz • ${relTimeFine(a.created_at)}</div>
+                    </div>
+                    <div class="activity-item__score">${Math.round(a.score || 0)}%</div>
+                </div>`).join('');
+        }
+
+        async function loadSecurityAlerts() {
+            const body = document.getElementById('security-alerts-body');
+            try {
+                const resp = await AUTH.authFetch('/admin/security-alerts?limit=50');
+                if (!resp.ok) {
+                    body.innerHTML = '<tr><td colspan="5" class="muted">Could not load security alerts.</td></tr>';
+                    return;
+                }
+                const data = await resp.json();
+                const alerts = data.alerts || [];
+                document.getElementById('security-total').textContent = data.count || 0;
+                document.getElementById('security-critical').textContent = data.critical_count || 0;
+
+                if (!alerts.length) {
+                    body.innerHTML = '<tr><td colspan="5" class="muted">No security alerts — all systems secure.</td></tr>';
+                    return;
+                }
+                body.innerHTML = alerts.map(a => {
+                    const severity = (a.severity || 'low').toLowerCase();
+                    const type = (a.type || 'unknown').replace(/_/g, ' ');
+                    return `
+                        <tr>
+                            <td><span class="badge badge--${adminEsc(severity)}">${adminEsc(severity)}</span></td>
+                            <td>${adminEsc(type)}</td>
+                            <td>${a.user_id == null ? '—' : adminEsc(a.user_id)}</td>
+                            <td>${relTime(a.timestamp)}</td>
+                            <td>${adminEsc(a.query_text)}</td>
+                        </tr>`;
+                }).join('');
+            } catch (err) {
+                console.error('Failed to load security alerts', err);
+                body.innerHTML = '<tr><td colspan="5" class="muted">Could not load security alerts.</td></tr>';
+            }
+        }
+
+        async function loadSystemStats() {
+            try {
+                const resp = await AUTH.authFetch('/admin/dashboard/usage');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const cache = data.cache || {};
+                const db = data.database || {};
+
+                document.getElementById('cache-entries').textContent = cache.total_entries || 0;
+                document.getElementById('cache-size').textContent = (cache.size_mb || 0).toFixed(2) + ' MB';
+                document.getElementById('cache-expired').textContent = cache.expired_entries || 0;
+                document.getElementById('db-users').textContent = db.users || 0;
+                document.getElementById('db-quizzes').textContent = db.quiz_attempts || 0;
+                document.getElementById('db-sessions').textContent = db.sessions || 0;
+                document.getElementById('db-audit-logs').textContent = db.audit_logs || 0;
+            } catch (err) {
+                console.error('Failed to load system stats', err);
+            }
+        }
+
+        TAB_LOADERS.security = loadSecurityAlerts;
+        TAB_LOADERS.system = loadSystemStats;
+
+        document.getElementById('clear-cache-btn').addEventListener('click', async () => {
+            if (!confirm('Delete cache entries older than 7 days?')) return;
+            try {
+                const resp = await AUTH.authFetch('/admin/cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ resource_type: 'cache', older_than_days: 7 }),
+                });
+                if (!resp.ok) {
+                    alert('Cache cleanup failed.');
+                    return;
+                }
+                const body = await resp.json();
+                const stats = body.statistics || {};
+                alert(`Removed ${stats.deleted_entries || 0} entries (${(stats.freed_mb || 0).toFixed(2)} MB).`);
+                loadSystemStats();
+            } catch (err) {
+                console.error('Cache cleanup failed', err);
+                alert('Cache cleanup failed.');
+            }
+        });
+
+        // ===== Reports =====
+        document.getElementById('report-class-btn').addEventListener('click', () => {
+            const subject = document.getElementById('report-subject').value;
+            const days = document.getElementById('report-range').value;
+            const params = new URLSearchParams({ format: 'csv' });
+            if (subject) params.set('subject', subject);
+            if (days) params.set('days', days);
+            downloadCsv(`/admin/reports/class-performance?${params}`, 'class-performance.csv');
+        });
+
+        document.getElementById('report-student-btn').addEventListener('click', () => {
+            const label = document.getElementById('report-student').value.trim();
+            const userId = studentOptions.get(label);
+            if (!userId) {
+                alert('Pick a student from the list first.');
+                return;
+            }
+            downloadCsv(
+                `/admin/reports/student-progress?user_id=${userId}&format=csv`,
+                `student-${userId}-progress.csv`
+            );
+        });
+
+        document.getElementById('report-weak-btn').addEventListener('click', () => {
+            downloadCsv('/admin/reports/weak-topics?format=csv', 'weak-topics.csv');
+        });
 
         async function loadAdminData() {
             try {
@@ -1103,7 +1450,8 @@
                 const usersResp = await AUTH.authFetch('/admin/users?limit=100');
                 if (usersResp.ok) {
                     const data = await usersResp.json();
-                    const rows = (data.users || []).map(u => `
+                    const users = data.users || [];
+                    const rows = users.map(u => `
                         <tr class="student-row" data-student-id="${u.id}">
                             <td>${adminEsc(u.full_name || u.username)}</td>
                             <td>${adminEsc(u.email)}</td>
@@ -1114,18 +1462,47 @@
                         </tr>`).join('');
                     studentsBody.innerHTML = rows ||
                         '<tr><td colspan="6" style="padding:var(--space-md);color:var(--color-text-muted);">No students found.</td></tr>';
+                    populateStudentPicker(users);
                 }
 
                 // Subject mastery heatmap
                 const masteryResp = await AUTH.authFetch('/admin/analytics/subject-mastery');
-                if (masteryResp.ok) renderHeatmap((await masteryResp.json()).mastery || {});
+                if (masteryResp.ok) {
+                    const mastery = (await masteryResp.json()).mastery || {};
+                    renderHeatmap(mastery);
+                    populateSubjectPicker(Object.keys(mastery));
+                }
 
                 // Weak topics
                 const weakResp = await AUTH.authFetch('/admin/analytics/weak-topics');
                 if (weakResp.ok) renderWeakTopics((await weakResp.json()).weak_topics || []);
+
+                // Recent activity feed
+                const activityResp = await AUTH.authFetch('/admin/activity/recent?limit=10');
+                if (activityResp.ok) renderActivity((await activityResp.json()).activity || []);
             } catch (e) {
                 console.error('Admin load failed', e);
             }
+        }
+
+        // Maps the datalist label back to a real user id, so the progress report
+        // submits an id rather than whatever free text was typed.
+        const studentOptions = new Map();
+
+        function populateStudentPicker(users) {
+            const list = document.getElementById('report-student-list');
+            studentOptions.clear();
+            list.innerHTML = users.map(u => {
+                const label = `${u.full_name || u.username} (${u.email})`;
+                studentOptions.set(label, u.id);
+                return `<option value="${adminEsc(label)}"></option>`;
+            }).join('');
+        }
+
+        function populateSubjectPicker(subjects) {
+            const select = document.getElementById('report-subject');
+            select.innerHTML = '<option value="">All Subjects</option>' +
+                subjects.map(s => `<option value="${adminEsc(s)}">${adminEsc(s)}</option>`).join('');
         }
 
         function masteryClass(score) {
