@@ -1284,15 +1284,16 @@ async def get_cache_statistics(current_user = Depends(get_current_user)):
         Cache statistics
     """
     try:
+        db_session = get_session()
+
         # Check if user is admin
-        if current_user.role != "admin":
+        is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
+        if not is_admin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only administrators can view cache statistics",
             )
-        
-        db_session = get_session()
-        
+
         cache_stats = CacheManager.get_cache_statistics(db_session)
         
         logger.info(f"Cache statistics requested by admin {current_user.username}")
@@ -1325,15 +1326,16 @@ async def cleanup_expired_cache(current_user = Depends(get_current_user)):
         Cleanup results
     """
     try:
+        db_session = get_session()
+
         # Check if user is admin
-        if current_user.role != "admin":
+        is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
+        if not is_admin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only administrators can trigger cache cleanup",
             )
-        
-        db_session = get_session()
-        
+
         deleted_count = CacheManager.cleanup_expired_cache(db_session)
         
         logger.info(f"Cache cleanup triggered by admin {current_user.username}: {deleted_count} entries deleted")
@@ -2314,15 +2316,16 @@ async def cleanup_old_quizzes(current_user = Depends(get_current_user)):
         Cleanup results
     """
     try:
+        db_session = get_session()
+
         # Check if user is admin
-        if current_user.role != "admin":
+        is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
+        if not is_admin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only administrators can trigger quiz cleanup",
             )
-        
-        db_session = get_session()
-        
+
         deleted_count = QuizService.cleanup_old_quizzes(db_session)
         
         logger.info(f"Quiz cleanup triggered by admin {current_user.username}: {deleted_count} entries deleted")

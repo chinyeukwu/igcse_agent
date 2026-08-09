@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.database import init_database, get_session
-from src.database.models import QuizHistory, PaperQuestion
+from src.database.models import QuizHistory, PaperQuestion, AdminSettings
 from src.admin import AdminService
 from src.auth import UserService
 
@@ -183,6 +183,44 @@ def main():
     csv_missing = AdminService.rows_to_csv([{"topic": "Algebra"}], ["topic", "score"])
     check("csv renders missing values as empty",
           list(csv.reader(StringIO(csv_missing)))[1] == ["Algebra", ""])
+
+    # ---- admin authorisation: both signals are accepted ----
+    # A plain student is not an admin by either route.
+    check("seeded student is not an admin", not AdminService.verify_admin_access(user.id, db)[0])
+
+    # 1. users.role == "admin" alone is sufficient.
+    role_name = unique("roleadmin_")
+    ok, err, role_admin = UserService.register_user(
+        db, username=role_name, email=f"{role_name}@example.com",
+        password="TestPassword123", full_name="Role Admin",
+    )
+    assert ok, err
+    role_admin.role = "admin"
+    db.commit()
+    check("role='admin' alone grants admin access",
+          AdminService.verify_admin_access(role_admin.id, db)[0])
+    check("no admin_settings row was needed",
+          db.query(AdminSettings).filter(
+              AdminSettings.setting_key == f"admin_role_{role_admin.id}").first() is None)
+
+    # 2. The legacy admin_settings row still works on its own.
+    flag_name = unique("flagadmin_")
+    ok, err, flag_admin = UserService.register_user(
+        db, username=flag_name, email=f"{flag_name}@example.com",
+        password="TestPassword123", full_name="Flag Admin",
+    )
+    assert ok, err
+    db.add(AdminSettings(setting_key=f"admin_role_{flag_admin.id}", setting_value="true"))
+    db.commit()
+    check("legacy admin_settings row still grants admin access",
+          AdminService.verify_admin_access(flag_admin.id, db)[0])
+    check("legacy admin keeps role='student'", flag_admin.role == "student")
+
+    # Guards unchanged.
+    check("unknown user id is not an admin",
+          AdminService.verify_admin_access(999999999, db) == (False, "User not found"))
+    check("missing user id is rejected",
+          AdminService.verify_admin_access(None, db) == (False, "User ID required"))
 
     print("=" * 60)
     print(f"Result: {passed} passed, {failed} failed")

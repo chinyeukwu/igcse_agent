@@ -33,32 +33,44 @@ class AdminService:
     def verify_admin_access(user_id: int, db_session) -> Tuple[bool, str]:
         """
         Verify if user has admin access.
-        
+
+        A user is an admin if EITHER signal is present:
+          1. users.role == "admin" - the primary mechanism, and all that is
+             needed to create an admin.
+          2. an admin_settings row keyed "admin_role_{id}" set to "true" - the
+             older mechanism, still honoured so existing admins keep working.
+
+        This is the single choke point for admin authorisation; route handlers
+        should call it rather than inspecting either signal directly.
+
         Args:
             user_id: User ID to check
             db_session: Database session
-            
+
         Returns:
             (is_admin, error_message)
         """
         try:
             if not user_id:
                 return False, "User ID required"
-            
+
             user = db_session.query(User).filter(User.id == user_id).first()
             if not user:
                 return False, "User not found"
-            
-            # Check admin role from settings
+
+            if user.role == AdminService.ADMIN_ROLE:
+                return True, ""
+
+            # Legacy: admin granted via an admin_settings row.
             admin_setting = db_session.query(AdminSettings).filter(
                 AdminSettings.setting_key == f"admin_role_{user_id}"
             ).first()
-            
+
             if admin_setting and admin_setting.setting_value == "true":
                 return True, ""
-            
+
             return False, "User does not have admin access"
-        
+
         except Exception as e:
             return False, f"Admin verification error: {str(e)}"
     
