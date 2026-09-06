@@ -22,7 +22,17 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-ci.txt
+          pip install -r requirements.txt
+
+      # requirements.txt is the pinned dependency set the app actually runs on.
+      # Installing it here is also what keeps it honest: it used to be a
+      # Windows-only export that could not resolve on Linux at all, and nothing
+      # noticed until CI could not install anything.
+      - name: Check the application imports
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -c "import src.database, src.auth, src.services.notification_service; print('core imports OK')"
 
       - name: Run tests
         env:
@@ -31,10 +41,11 @@ jobs:
         run: |
           set +e
           fail=0
-          # Email tests are excluded here: they require live SMTP credentials.
+          # The credential-dependent email checks live in scripts/ and are run
+          # by hand; test_notifications covers the same code with a fake SMTP.
           # test_frontend_admin uses node for the JS helpers; ubuntu-latest ships
           # it, and the suite skips those checks rather than failing without it.
-          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin; do
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications; do
             echo "::group::$t"
             python tests/$t.py
             if [ $? -ne 0 ]; then

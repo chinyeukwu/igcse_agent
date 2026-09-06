@@ -43,7 +43,7 @@ SENDER_PASSWORD=xxxx xxxx xxxx xxxx
 
 ```powershell
 cd C:\projects\agenticaitutor
-.\mytutor\Scripts\python.exe test_email_delivery.py
+.\mytutor\Scripts\python.exe scripts\check_email_delivery.py
 ```
 
 **When prompted:**
@@ -169,7 +169,7 @@ After running the test, you should receive 3 professional emails:
 **Solution:** Run from project root directory
 ```powershell
 cd C:\projects\agenticaitutor
-.\mytutor\Scripts\python.exe test_email_delivery.py
+.\mytutor\Scripts\python.exe scripts\check_email_delivery.py
 ```
 
 ### Emails not arriving in inbox
@@ -214,7 +214,7 @@ cd C:\projects\agenticaitutor
 
 ## 📚 Files Involved
 
-- **Test Script:** `test_email_delivery.py` (13 KB, 400+ lines)
+- **Test Script:** `scripts/check_email_delivery.py` (13 KB, 400+ lines)
 - **Configuration:** `.env` (created in step 2)
 - **Email Service:** `src/services/notification_service.py`
 - **Server:** Running on http://127.0.0.1:8001

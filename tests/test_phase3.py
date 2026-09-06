@@ -12,6 +12,11 @@ from datetime import datetime, timedelta
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+# Run against a throwaway database, never the development one.
+from test_support import use_temp_database
+
+use_temp_database()
+
 from src.database import init_database, get_db_manager, get_session
 from src.auth import UserService
 from src.offline import CacheManager, SyncManager, StatusDetector

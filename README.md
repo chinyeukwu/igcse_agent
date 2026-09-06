@@ -85,16 +85,30 @@ Script‑style checks live in `tests/` and are run directly (they add the repo
 root to `sys.path`, so run them from the repo root):
 
 ```bash
-python tests/test_phase1.py       # auth
-python tests/test_phase2.py       # security / validation
-python tests/test_phase3.py       # offline / cache
-python tests/test_phase4.py       # quiz persistence
-python tests/test_phase5.py       # admin
-python tests/test_admin_tabs.py   # admin analytics + question bank
+python tests/test_phase1.py          # auth
+python tests/test_phase2.py          # security / validation
+python tests/test_phase3.py          # offline / cache
+python tests/test_phase4.py          # quiz persistence
+python tests/test_phase5.py          # admin
+python tests/test_admin_tabs.py      # admin analytics + question bank
+python tests/test_frontend_admin.py  # admin panel HTML/JS
+python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 ```
 
-These run automatically on push via `.github/workflows/ci.yml`. The email tests
-(`tests/test_email_*.py`) need live SMTP credentials and are excluded from CI.
+Each suite calls `use_temp_database()` from `tests/test_support.py` first, so it
+runs against a throwaway SQLite file and never touches `data/igcse_tutor.db`.
+Set `IGCSE_DB_PATH` to point any process at a different database.
+
+These run automatically on push via `.github/workflows/ci.yml`.
+
+Two checks need live SMTP credentials and a real inbox, so they are not tests
+but manual scripts, run after setting up or rotating the sender password:
+
+```bash
+python scripts/check_email_smtp.py       # connect, authenticate, send one mail
+python scripts/check_email_delivery.py   # fuller walkthrough; prompts for a recipient
+```
+
 Project documentation lives in `docs/`.
 
 ## Notes & known follow‑ups

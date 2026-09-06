@@ -27,6 +27,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Run against a throwaway database, never the development one.
+from test_support import use_temp_database
+
+use_temp_database()
+
 PANEL = Path(__file__).parent.parent / "src" / "frontend" / "admin_interface.html"
 
 passed = 0

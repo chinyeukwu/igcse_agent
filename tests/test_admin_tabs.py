@@ -21,6 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Run against a throwaway database, never the development one.
+from test_support import use_temp_database
+
+use_temp_database()
+
 from src.database import init_database, get_session
 from src.database.models import QuizHistory, PaperQuestion, AdminSettings
 from src.admin import AdminService

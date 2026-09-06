@@ -8,12 +8,33 @@ import smtplib
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 from typing import Dict, List, Any, Optional
+from urllib.parse import quote
 from sqlalchemy.orm import Session as DBSession
 
 from src.database.models import StudentDifficultyProfile, StudentAnswer, QuizAttempt, NotificationHistory
 
 logger = logging.getLogger(__name__)
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    """
+    Coerce a value to float, falling back to default.
+
+    Accuracy figures arrive from the database and from callers, where a topic
+    that has never been attempted carries None. Formatting that with :.0f
+    raises TypeError and takes down the whole send, so coerce first.
+    """
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pct(value: Any) -> str:
+    """Render a percentage figure with no decimal places, tolerating None."""
+    return f"{_as_float(value):.0f}"
 
 
 class EmailNotificationService:
@@ -98,18 +119,19 @@ class EmailNotificationService:
             urgency = topic.get("urgency", "MEDIUM")
             urgency_color = "#DC2626" if urgency == "HIGH" else "#EA580C"
             accuracy = topic.get("accuracy", 0)
+            topic_name = topic.get("topic", "Unknown")
 
             topic_rows += f"""
             <tr style="border-bottom: 1px solid #E5E7EB;">
-                <td style="padding: 12px; color: #1F2937;">{topic.get('topic', 'Unknown')}</td>
+                <td style="padding: 12px; color: #1F2937;">{escape(str(topic_name))}</td>
                 <td style="padding: 12px; text-align: center;">
                     <span style="background-color: {urgency_color}; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px;">
-                        {urgency}
+                        {escape(str(urgency))}
                     </span>
                 </td>
-                <td style="padding: 12px; text-align: center; color: #1F2937;">{accuracy:.0f}%</td>
+                <td style="padding: 12px; text-align: center; color: #1F2937;">{_pct(accuracy)}%</td>
                 <td style="padding: 12px; text-align: center;">
-                    <a href="https://agentic-ai-tutor.local/quiz?topic={topic.get('topic', '')}"
+                    <a href="https://agentic-ai-tutor.local/quiz?topic={quote(str(topic_name), safe='')}"
                        style="color: #487A33; text-decoration: none; font-weight: 500;">Quiz Now</a>
                 </td>
             </tr>
@@ -136,11 +158,11 @@ class EmailNotificationService:
             <div class="container">
                 <div class="header">
                     <h1>📚 Topics Due for Review</h1>
-                    <p style="margin: 10px 0 0 0;">Hi {student_name}!</p>
+                    <p style="margin: 10px 0 0 0;">Hi {escape(str(student_name))}!</p>
                 </div>
 
                 <div class="content">
-                    <p>You have <strong>{len(due_topics)}</strong> topics in <strong>{subject}</strong> that are ready for review.</p>
+                    <p>You have <strong>{len(due_topics)}</strong> topics in <strong>{escape(str(subject))}</strong> that are ready for review.</p>
                     <p style="margin-bottom: 15px;">Here are your top priority topics:</p>
 
                     <table>
@@ -191,6 +213,12 @@ class SMSNotificationService:
             self.enabled = True
         except ImportError:
             logger.warning("Twilio not installed. SMS notifications disabled.")
+            self.enabled = False
+        except Exception as e:
+            # Twilio present but misconfigured (no/blank credentials) raises
+            # from Client(), which would take the whole NotificationService
+            # constructor down. SMS is optional, so degrade instead.
+            logger.warning(f"Twilio unavailable, SMS notifications disabled: {e}")
             self.enabled = False
 
     def send_sms(self, to_number: str, message: str) -> bool:
@@ -435,19 +463,19 @@ class NotificationService:
         """
         subjects_html = ""
         for subject, data in performance_data.get("subjects", {}).items():
-            accuracy = data.get("average_score", 0)
+            accuracy = _as_float(data.get("average_score", 0))
             color = "#487A33" if accuracy >= 75 else "#EA580C" if accuracy >= 50 else "#DC2626"
 
             subjects_html += f"""
             <tr style="border-bottom: 1px solid #E5E7EB;">
-                <td style="padding: 12px; color: #1F2937;">{subject}</td>
+                <td style="padding: 12px; color: #1F2937;">{escape(str(subject))}</td>
                 <td style="padding: 12px; text-align: center;">
                     <div style="background-color: #F3F4F6; border-radius: 4px; height: 8px; margin-bottom: 4px;">
                         <div style="background-color: {color}; height: 100%; width: {accuracy}%; border-radius: 4px;"></div>
                     </div>
                     <span style="color: {color}; font-weight: 600;">{accuracy:.0f}%</span>
                 </td>
-                <td style="padding: 12px; text-align: center; color: #6B7280;">{data.get("quizzes_completed", 0)}</td>
+                <td style="padding: 12px; text-align: center; color: #6B7280;">{escape(str(data.get("quizzes_completed", 0)))}</td>
             </tr>
             """
 
@@ -471,7 +499,7 @@ class NotificationService:
                     <p style="margin: 10px 0 0 0;">Week of {datetime.now().strftime('%B %d, %Y')}</p>
                 </div>
 
-                <p>Hi {student_name},</p>
+                <p>Hi {escape(str(student_name))},</p>
                 <p>Here's your performance summary for this week:</p>
 
                 <table>
@@ -487,8 +515,8 @@ class NotificationService:
                     </tbody>
                 </table>
 
-                <p><strong>Overall:</strong> {performance_data.get('overall_accuracy', 0):.0f}% average across all subjects</p>
-                <p><strong>Total Time:</strong> {performance_data.get('total_time_minutes', 0)} minutes</p>
+                <p><strong>Overall:</strong> {_pct(performance_data.get('overall_accuracy', 0))}% average across all subjects</p>
+                <p><strong>Total Time:</strong> {escape(str(performance_data.get('total_time_minutes', 0)))} minutes</p>
 
                 <a href="https://agentic-ai-tutor.local/dashboard"
                    style="display: inline-block; background-color: #487A33; color: white; padding: 12px 24px;

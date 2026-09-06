@@ -10,6 +10,11 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
+# Run against a throwaway database, never the development one.
+from test_support import use_temp_database
+
+use_temp_database()
+
 from src.database import init_database, get_db_manager, User, Session
 from src.auth import UserService, hash_password, verify_password
 from datetime import datetime

@@ -36,7 +36,23 @@ class DatabaseManager:
 
     @staticmethod
     def _get_default_db_path() -> str:
-        """Get default database path in project root."""
+        """
+        Get default database path in project root.
+
+        IGCSE_DB_PATH overrides the location. The test suites set it so they
+        never write to the development database (see tests/test_support.py).
+        The value ":memory:" is passed through as-is for an in-memory database:
+        with StaticPool every session shares the single connection, so tables
+        created by init_db() stay visible for the life of the process.
+        """
+        override = os.getenv("IGCSE_DB_PATH", "").strip()
+        if override:
+            if override == ":memory:":
+                return override
+            db_path = Path(override).expanduser()
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            return str(db_path)
+
         base_dir = Path(__file__).resolve().parent.parent.parent
         db_dir = base_dir / "data"
         db_dir.mkdir(parents=True, exist_ok=True)

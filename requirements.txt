@@ -67,4 +67,6 @@ pypdfium2>=5.9.0 ; python_version >= "3.11" and python_version < "4.0"
 pypdf>=5.2.0 ; python_version >= "3.11" and python_version < "4.0"
 python-dotenv==1.0.1 ; python_version >= "3.11" and python_version < "4.0"
 apscheduler==3.10.4 ; python_version >= "3.11" and python_version < "4.0"
+langchain-openai==0.3.27 ; python_version >= "3.11" and python_version < "4.0"
+openai==1.93.0 ; python_version >= "3.11" and python_version < "4.0"
 # Optional: install `twilio` to enable SMS notifications (code degrades gracefully without it)

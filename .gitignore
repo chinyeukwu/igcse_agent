@@ -51,3 +51,15 @@ data/
 # OS
 .DS_Store
 Thumbs.db
+
+# Editor/tool temp copies (e.g. src/main.py.tmp.16628.0de18961fa70)
+*.tmp.*
+*.orig
+*.rej
+
+# Shell redirect accidents, e.g. `pip install anthropic >=0.35.0` creating a
+# file literally named "=0.35.0"
+=*
+
+# Captured test output
+*_results.txt
