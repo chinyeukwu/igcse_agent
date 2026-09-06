@@ -7,6 +7,8 @@ import json
 from typing import Dict, Any, Tuple
 from anthropic import Anthropic
 
+import src.config as config
+
 logger = logging.getLogger(__name__)
 
 
@@ -94,7 +96,7 @@ RESPOND WITH ONLY VALID JSON (no markdown, no code blocks):
 
         try:
             response = client.messages.create(
-                model="claude-opus-4-8",
+                model=config.claude_model,
                 max_tokens=1500,
                 messages=[
                     {
@@ -201,7 +203,7 @@ RESPOND WITH ONLY VALID JSON (no markdown):
 
         try:
             response = client.messages.create(
-                model="claude-opus-4-8",
+                model=config.claude_model,
                 max_tokens=2000,
                 messages=[
                     {

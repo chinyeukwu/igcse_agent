@@ -11,6 +11,7 @@ import logging
 import os
 from typing import List, Dict, Any, Tuple
 from anthropic import Anthropic
+import src.config as config
 from src.papers.reference_manager import PaperReferenceManager
 
 logger = logging.getLogger(__name__)
@@ -438,7 +439,7 @@ Your role is to generate high-quality quiz questions that closely match Edexcel 
             # Call Claude API with prompt caching
             client = cls.get_client()
             response = client.messages.create(
-                model="claude-opus-4-8",
+                model=config.claude_model,
                 max_tokens=2000,
                 system=[
                     {

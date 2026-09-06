@@ -93,11 +93,16 @@ python tests/test_phase5.py          # admin
 python tests/test_admin_tabs.py      # admin analytics + question bank
 python tests/test_frontend_admin.py  # admin panel HTML/JS
 python tests/test_notifications.py   # email/SMS building, with a fake SMTP
+python tests/test_model_config.py    # Claude model id comes from config
 ```
 
 Each suite calls `use_temp_database()` from `tests/test_support.py` first, so it
 runs against a throwaway SQLite file and never touches `data/igcse_tutor.db`.
 Set `IGCSE_DB_PATH` to point any process at a different database.
+
+The Claude model is configuration, not a literal: every caller reads
+`config.claude_model`, which defaults to `claude-opus-5` and is overridden with
+the `CLAUDE_MODEL` environment variable (or a line in `.env`).
 
 These run automatically on push via `.github/workflows/ci.yml`.
 

@@ -16,6 +16,7 @@ from typing import List, Dict, Optional, Any
 
 from sqlalchemy.orm import Session as DBSession
 
+import src.config as config
 from src.database.models import PaperQuestion
 
 logger = logging.getLogger(__name__)
@@ -191,7 +192,7 @@ class PearsonQuestionExtractor:
                 f"{paper_text[:15000]}"
             )
             response = client.messages.create(
-                model="claude-opus-4-8",
+                model=config.claude_model,
                 max_tokens=3000,
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": user}],
