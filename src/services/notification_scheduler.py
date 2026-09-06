@@ -69,7 +69,9 @@ class NotificationScheduler:
         Args:
             db: Database session (optional, will create if not provided)
         """
-        if not db:
+        # Only close what we opened; a caller-supplied session stays theirs.
+        owns_session = db is None
+        if db is None:
             from src.database import get_session
             db = get_session()
 
@@ -111,6 +113,9 @@ class NotificationScheduler:
 
         except Exception as e:
             logger.error(f"Daily digest job error: {str(e)}")
+        finally:
+            if owns_session:
+                db.close()
 
     def send_weekly_summaries(self, db: Optional[DBSession] = None):
         """
@@ -119,7 +124,9 @@ class NotificationScheduler:
         Args:
             db: Database session (optional, will create if not provided)
         """
-        if not db:
+        # Only close what we opened; a caller-supplied session stays theirs.
+        owns_session = db is None
+        if db is None:
             from src.database import get_session
             db = get_session()
 
@@ -194,6 +201,9 @@ class NotificationScheduler:
 
         except Exception as e:
             logger.error(f"Weekly summary job error: {str(e)}")
+        finally:
+            if owns_session:
+                db.close()
 
     def reschedule_job(self, job_id: str, hour: int, minute: int = 0) -> bool:
         """

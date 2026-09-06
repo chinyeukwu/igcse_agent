@@ -94,6 +94,7 @@ python tests/test_admin_tabs.py      # admin analytics + question bank
 python tests/test_frontend_admin.py  # admin panel HTML/JS
 python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 python tests/test_model_config.py    # Claude model id comes from config
+python tests/test_session_lifecycle.py  # DB sessions are closed per request
 ```
 
 Each suite calls `use_temp_database()` from `tests/test_support.py` first, so it

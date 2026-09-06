@@ -5,6 +5,7 @@ from src.database.db_init import (
     get_db_manager,
     init_database,
     get_session,
+    get_db_session,
     close_database,
 )
 from src.database.models import (
@@ -22,6 +23,7 @@ __all__ = [
     "get_db_manager",
     "init_database",
     "get_session",
+    "get_db_session",
     "close_database",
     "Base",
     "User",

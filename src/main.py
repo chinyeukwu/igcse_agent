@@ -22,7 +22,9 @@ from langchain_core.messages import HumanMessage
 from pathlib import Path
 
 from src.agents.orchestrator import create_agent
-from src.database import get_db_manager, init_database, get_session
+from sqlalchemy.orm import Session as DBSession
+
+from src.database import get_db_manager, init_database, get_session, get_db_session
 from src.auth import UserService
 from src.security import InputValidator, ResponseValidator, AuditLogger
 from src.offline import CacheManager, SyncManager, StatusDetector
@@ -333,7 +335,7 @@ def get_auth_token(authorization: Optional[str] = Header(None)) -> str:
     return token
 
 
-def get_current_user(token: str = Depends(get_auth_token)):
+def get_current_user(token: str = Depends(get_auth_token), db_session: DBSession = Depends(get_db_session)):
     """
     Get current authenticated user from token.
 
@@ -347,7 +349,6 @@ def get_current_user(token: str = Depends(get_auth_token)):
         HTTPException: If token is invalid or expired
     """
     try:
-        db_session = get_session()
         is_valid, user = UserService.verify_session(db_session, token)
 
         if not is_valid or not user:
@@ -545,7 +546,7 @@ async def admin_page():
 # ===== Authentication Endpoints =====
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
-async def register(data: UserRegisterInput):
+async def register(data: UserRegisterInput, db_session: DBSession = Depends(get_db_session)):
     """
     Register a new user.
 
@@ -556,7 +557,6 @@ async def register(data: UserRegisterInput):
         Success message with user details
     """
     try:
-        db_session = get_session()
         success, error_msg, user = UserService.register_user(
             db_session,
             username=data.username,
@@ -596,7 +596,7 @@ async def register(data: UserRegisterInput):
 
 
 @app.post("/auth/login", status_code=status.HTTP_200_OK)
-async def login(data: UserLoginInput, request: Request):
+async def login(data: UserLoginInput, request: Request, db_session: DBSession = Depends(get_db_session)):
     """
     Authenticate user and create session.
 
@@ -608,8 +608,6 @@ async def login(data: UserLoginInput, request: Request):
         Authentication token and user details
     """
     try:
-        db_session = get_session()
-
         # Capture client IP for the session/audit trail.
         client_ip = request.client.host if request.client else None
 
@@ -653,7 +651,7 @@ async def login(data: UserLoginInput, request: Request):
 
 
 @app.post("/auth/logout", status_code=status.HTTP_200_OK)
-async def logout(authorization: Optional[str] = Header(None)):
+async def logout(authorization: Optional[str] = Header(None), db_session: DBSession = Depends(get_db_session)):
     """
     Logout user by invalidating their session token.
     Does not require a valid session (handles missing/expired tokens gracefully),
@@ -666,7 +664,6 @@ async def logout(authorization: Optional[str] = Header(None)):
         token = authorization.split(" ")[1]
         if token and len(token) == 64:
             try:
-                db_session = get_session()
                 UserService.logout_user(db_session, token)
             except Exception as e:
                 logger.warning(f"Logout token invalidation failed: {str(e)}")
@@ -707,10 +704,9 @@ def _compute_streak(history: list) -> int:
 
 
 @app.get("/api/user/profile", status_code=status.HTTP_200_OK)
-async def get_user_profile(current_user = Depends(get_current_user)):
+async def get_user_profile(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """Return the current user's profile details and learning stats."""
     try:
-        db_session = get_session()
         stats = QuizService.get_quiz_statistics(
             db_session, user_id=current_user.id, within_retention=True
         )
@@ -748,10 +744,10 @@ async def get_user_profile(current_user = Depends(get_current_user)):
 async def update_user_profile(
     data: UserProfileUpdateInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Update editable profile fields (full_name, theme, password)."""
     try:
-        db_session = get_session()
         user = db_session.query(User).filter(User.id == current_user.id).first()
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -789,10 +785,9 @@ async def update_user_profile(
 
 
 @app.delete("/api/user", status_code=status.HTTP_200_OK)
-async def delete_user_account(current_user = Depends(get_current_user)):
+async def delete_user_account(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """Deactivate the current user's account and clear their sessions."""
     try:
-        db_session = get_session()
         user = db_session.query(User).filter(User.id == current_user.id).first()
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -821,6 +816,7 @@ async def delete_user_account(current_user = Depends(get_current_user)):
 async def process_query(
     input_data: QueryInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Process user query using AI agent with security validation.
@@ -847,7 +843,6 @@ async def process_query(
     db_session = None
     
     try:
-        db_session = get_session()
         query = input_data.query
         user_id = current_user.id
         
@@ -1045,13 +1040,12 @@ async def process_query(
         )
 
 @app.post("/api/query", status_code=status.HTTP_200_OK)
-async def api_query(input_data: QueryInput):
+async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_db_session)):
     """
     Public API endpoint for chat interface queries.
     Does not require authentication for basic chat functionality.
     """
     try:
-        db_session = get_session()
         query = input_data.query
 
         # Use subject/difficulty from frontend if provided, otherwise extract from query
@@ -1192,7 +1186,7 @@ async def get_connectivity_status():
 
 
 @app.get("/status/sync", status_code=status.HTTP_200_OK)
-async def get_sync_status(current_user = Depends(get_current_user)):
+async def get_sync_status(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Get synchronization status for current user.
     Shows pending offline content and sync progress.
@@ -1204,7 +1198,6 @@ async def get_sync_status(current_user = Depends(get_current_user)):
         Sync status information
     """
     try:
-        db_session = get_session()
         
         sync_status = SyncManager.get_sync_status(db_session, current_user.id)
         
@@ -1224,7 +1217,7 @@ async def get_sync_status(current_user = Depends(get_current_user)):
 
 
 @app.post("/sync/trigger", status_code=status.HTTP_200_OK)
-async def trigger_sync(current_user = Depends(get_current_user)):
+async def trigger_sync(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Manually trigger synchronization of pending offline content.
     Called automatically during queries but can be manually invoked.
@@ -1236,7 +1229,6 @@ async def trigger_sync(current_user = Depends(get_current_user)):
         Sync results
     """
     try:
-        db_session = get_session()
         
         # Check connectivity first
         is_online, status_msg = StatusDetector.check_with_fallback()
@@ -1272,7 +1264,7 @@ async def trigger_sync(current_user = Depends(get_current_user)):
 
 
 @app.get("/cache/statistics", status_code=status.HTTP_200_OK)
-async def get_cache_statistics(current_user = Depends(get_current_user)):
+async def get_cache_statistics(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Get cache statistics (admin view for monitoring).
     Shows cache usage by subject and other metrics.
@@ -1284,8 +1276,6 @@ async def get_cache_statistics(current_user = Depends(get_current_user)):
         Cache statistics
     """
     try:
-        db_session = get_session()
-
         # Check if user is admin
         is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
         if not is_admin:
@@ -1314,7 +1304,7 @@ async def get_cache_statistics(current_user = Depends(get_current_user)):
 
 
 @app.post("/cache/cleanup", status_code=status.HTTP_200_OK)
-async def cleanup_expired_cache(current_user = Depends(get_current_user)):
+async def cleanup_expired_cache(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Manually trigger cleanup of expired cache entries.
     This runs automatically but can be manually invoked.
@@ -1326,8 +1316,6 @@ async def cleanup_expired_cache(current_user = Depends(get_current_user)):
         Cleanup results
     """
     try:
-        db_session = get_session()
-
         # Check if user is admin
         is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
         if not is_admin:
@@ -1434,6 +1422,7 @@ async def generate_quiz(
 async def submit_quiz(
     quiz_data: QuizSubmitInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Submit quiz answers and save attempt to history.
@@ -1447,7 +1436,6 @@ async def submit_quiz(
         Score and result details
     """
     try:
-        db_session = get_session()
         user_id = current_user.id
         
         logger.info(f"Quiz submission from {current_user.username}: {quiz_data.subject}")
@@ -1518,6 +1506,7 @@ async def get_quiz_history(
     subject: Optional[str] = None,
     limit: int = 50,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get user's quiz history with optional subject filtering.
@@ -1532,7 +1521,6 @@ async def get_quiz_history(
         List of quiz attempts
     """
     try:
-        db_session = get_session()
         
         history = QuizService.get_quiz_history(
             db_session,
@@ -1562,7 +1550,7 @@ async def get_quiz_history(
 
 
 @app.get("/quiz/statistics", status_code=status.HTTP_200_OK)
-async def get_quiz_statistics(current_user = Depends(get_current_user)):
+async def get_quiz_statistics(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Get user's quiz performance statistics.
     Requires authentication.
@@ -1574,7 +1562,6 @@ async def get_quiz_statistics(current_user = Depends(get_current_user)):
         Statistics including average score, breakdowns by subject/difficulty
     """
     try:
-        db_session = get_session()
         
         stats = QuizService.get_quiz_statistics(
             db_session,
@@ -1601,6 +1588,7 @@ async def get_quiz_statistics(current_user = Depends(get_current_user)):
 async def get_quiz_detail(
     quiz_id: int,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get detailed view of a specific quiz attempt.
@@ -1614,7 +1602,6 @@ async def get_quiz_detail(
         Detailed quiz information with all questions and user answers
     """
     try:
-        db_session = get_session()
         
         detail = QuizService.get_quiz_detail(
             db_session,
@@ -1651,6 +1638,7 @@ async def get_quiz_detail(
 async def start_quiz_attempt(
     quiz_input: QuizAttemptStartInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Start a new quiz attempt and return questions.
@@ -1664,8 +1652,6 @@ async def start_quiz_attempt(
         Quiz attempt ID and questions
     """
     try:
-        db_session = get_session()
-
         # Get or create difficulty profile
         profile = DifficultyCalibrationService.get_or_create_profile(
             db_session,
@@ -1726,6 +1712,7 @@ async def submit_question_answer(
     attempt_id: int,
     answer_input: QuestionAnswerInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Submit an answer to a question during quiz.
@@ -1740,8 +1727,6 @@ async def submit_question_answer(
         Score for this answer and feedback
     """
     try:
-        db_session = get_session()
-
         # Verify quiz attempt belongs to user
         attempt = db_session.query(QuizAttempt).filter(
             QuizAttempt.id == attempt_id,
@@ -1816,6 +1801,7 @@ async def complete_quiz_attempt(
     attempt_id: int,
     complete_input: QuizAttemptCompleteInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Complete a quiz attempt and calculate final score.
@@ -1831,8 +1817,6 @@ async def complete_quiz_attempt(
         Final score and difficulty adjustment
     """
     try:
-        db_session = get_session()
-
         # Verify quiz attempt belongs to user
         attempt = db_session.query(QuizAttempt).filter(
             QuizAttempt.id == attempt_id,
@@ -1886,6 +1870,7 @@ async def complete_quiz_attempt(
 @app.get("/quiz/performance", status_code=status.HTTP_200_OK)
 async def get_quiz_performance(
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get user's performance summary across all subjects.
@@ -1898,8 +1883,6 @@ async def get_quiz_performance(
         Performance metrics by subject
     """
     try:
-        db_session = get_session()
-
         performance = QuizAttemptService.get_user_performance_summary(
             db_session,
             current_user.id
@@ -1924,6 +1907,7 @@ async def get_quiz_performance(
 async def get_recommended_difficulty(
     subject: str,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get recommended difficulty for next quiz based on performance.
@@ -1937,8 +1921,6 @@ async def get_recommended_difficulty(
         Recommended difficulty and reasoning
     """
     try:
-        db_session = get_session()
-
         profile = DifficultyCalibrationService.get_or_create_profile(
             db_session,
             current_user.id,
@@ -2032,6 +2014,7 @@ async def get_practice_plan(
     subject: str,
     weeks_ahead: int = 4,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get personalized practice plan based on performance.
@@ -2046,8 +2029,6 @@ async def get_practice_plan(
         Comprehensive practice plan with priorities and resources
     """
     try:
-        db_session = get_session()
-
         plan = PracticePlanService.generate_practice_plan(
             db_session,
             current_user.id,
@@ -2074,6 +2055,7 @@ async def get_practice_plan(
 async def get_immediate_actions(
     subject: str,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get immediate action items for today/this week.
@@ -2088,8 +2070,6 @@ async def get_immediate_actions(
         List of prioritized immediate actions
     """
     try:
-        db_session = get_session()
-
         actions = PracticePlanService.get_immediate_actions(
             db_session,
             current_user.id,
@@ -2121,6 +2101,7 @@ async def get_immediate_actions(
 async def get_topics_due_for_review(
     subject: str,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get topics that are due for review using spaced repetition algorithm.
@@ -2134,8 +2115,6 @@ async def get_topics_due_for_review(
         List of topics sorted by urgency
     """
     try:
-        db_session = get_session()
-
         topics = SpacedRepetitionService.get_topics_due_for_review(
             db_session,
             current_user.id,
@@ -2166,6 +2145,7 @@ async def get_study_schedule(
     subject: str,
     days_ahead: int = 7,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get recommended study schedule for next N days.
@@ -2180,8 +2160,6 @@ async def get_study_schedule(
         Daily study schedule with recommended topics
     """
     try:
-        db_session = get_session()
-
         schedule = SpacedRepetitionService.get_study_schedule(
             db_session,
             current_user.id,
@@ -2212,6 +2190,7 @@ async def get_study_schedule(
 async def get_topic_performance(
     subject: str,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get detailed performance breakdown by topic.
@@ -2225,8 +2204,6 @@ async def get_topic_performance(
         Performance metrics for each topic
     """
     try:
-        db_session = get_session()
-
         performance = TopicPerformanceService.get_topic_performance(
             db_session,
             current_user.id,
@@ -2304,7 +2281,7 @@ async def get_time_to_proficiency(
 
 
 @app.post("/admin/quiz/cleanup", status_code=status.HTTP_200_OK)
-async def cleanup_old_quizzes(current_user = Depends(get_current_user)):
+async def cleanup_old_quizzes(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """
     Manually trigger cleanup of quizzes older than 60-day retention.
     Admin only. Runs automatically but can be manually invoked.
@@ -2316,8 +2293,6 @@ async def cleanup_old_quizzes(current_user = Depends(get_current_user)):
         Cleanup results
     """
     try:
-        db_session = get_session()
-
         # Check if user is admin
         is_admin, _ = AdminService.verify_admin_access(current_user.id, db_session)
         if not is_admin:
@@ -2356,6 +2331,7 @@ async def get_all_users(
     current_user: object = Depends(get_current_user),
     limit: int = 100,
     offset: int = 0,
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get all users with statistics (Admin only).
@@ -2371,7 +2347,6 @@ async def get_all_users(
         List of users with stats
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2416,6 +2391,7 @@ async def get_all_users(
 async def get_user_detail(
     user_id: int,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get detailed user information with activity history (Admin only).
@@ -2428,7 +2404,6 @@ async def get_user_detail(
         Detailed user information
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2468,6 +2443,7 @@ async def admin_user_action(
     user_id: int,
     action_input: AdminUserActionInput,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Perform admin action on user (enable, disable, reset password, deactivate).
@@ -2481,7 +2457,6 @@ async def admin_user_action(
         Action result
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2538,6 +2513,7 @@ async def get_monitored_queries(
     subject: Optional[str] = None,
     has_injection: Optional[bool] = None,
     limit: int = 100,
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get monitored queries with filtering (Admin only).
@@ -2553,7 +2529,6 @@ async def get_monitored_queries(
         List of monitored queries
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2606,6 +2581,7 @@ async def get_monitored_queries(
 async def get_security_alerts(
     current_user: object = Depends(get_current_user),
     limit: int = 50,
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get security alerts (injection attempts, scope violations, etc.) (Admin only).
@@ -2618,7 +2594,6 @@ async def get_security_alerts(
         List of security alerts
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2663,6 +2638,7 @@ async def get_security_alerts(
 @app.get("/admin/dashboard/stats", status_code=status.HTTP_200_OK)
 async def get_dashboard_statistics(
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get overall system dashboard statistics (Admin only).
@@ -2674,7 +2650,6 @@ async def get_dashboard_statistics(
         System statistics
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2712,6 +2687,7 @@ async def get_dashboard_statistics(
 @app.get("/admin/dashboard/usage", status_code=status.HTTP_200_OK)
 async def get_usage_statistics(
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get system usage statistics (storage, cache, database) (Admin only).
@@ -2723,7 +2699,6 @@ async def get_usage_statistics(
         Usage statistics
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2762,6 +2737,7 @@ async def get_usage_statistics(
 async def admin_cleanup(
     cleanup_input: AdminCleanupInput,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Perform admin cleanup of cache or audit logs.
@@ -2774,7 +2750,6 @@ async def admin_cleanup(
         Cleanup result
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2829,6 +2804,7 @@ async def admin_cleanup(
 async def export_user_data(
     export_input: AdminDataExportInput,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Export user data for compliance (GDPR, etc.) (Admin only).
@@ -2841,7 +2817,6 @@ async def export_user_data(
         Exported user data
     """
     try:
-        db_session = get_session()
         
         # Check admin access
         is_admin, msg = AdminService.verify_admin_access(current_user.id, db_session)
@@ -2889,6 +2864,7 @@ async def export_user_data(
 async def send_notification(
     notification_input: SendNotificationInput,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Send notification to user about due topics.
@@ -2901,7 +2877,6 @@ async def send_notification(
         Notification status
     """
     try:
-        db_session = get_session()
         from src.services.notification_service import NotificationService
 
         # Verify user can only send to themselves (unless admin)
@@ -2966,6 +2941,7 @@ async def send_notification(
 @app.get("/notifications/preferences", status_code=status.HTTP_200_OK)
 async def get_notification_preferences(
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get user's notification preferences.
@@ -2977,7 +2953,6 @@ async def get_notification_preferences(
         Notification preferences
     """
     try:
-        db_session = get_session()
         from src.services.notification_service import NotificationPreferences
 
         preferences = NotificationPreferences.get_preferences(db_session, current_user.id)
@@ -3001,6 +2976,7 @@ async def get_notification_preferences(
 async def update_notification_preferences(
     preference_input: NotificationPreferenceInput,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Update user's notification preferences.
@@ -3013,7 +2989,6 @@ async def update_notification_preferences(
         Update status
     """
     try:
-        db_session = get_session()
         from src.services.notification_service import NotificationPreferences
 
         # Build preferences dict (only update provided values)
@@ -3058,6 +3033,7 @@ async def update_notification_preferences(
 @app.post("/notifications/weekly-summary", status_code=status.HTTP_200_OK)
 async def send_weekly_summary(
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Send weekly performance summary email to user.
@@ -3069,7 +3045,6 @@ async def send_weekly_summary(
         Email send status
     """
     try:
-        db_session = get_session()
         from src.services.notification_service import NotificationService
         from src.services.spaced_repetition_service import TopicPerformanceService
 
@@ -3152,6 +3127,7 @@ async def get_notification_history(
     current_user: object = Depends(get_current_user),
     limit: int = 50,
     offset: int = 0,
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get user's notification history.
@@ -3165,8 +3141,6 @@ async def get_notification_history(
         List of notifications with metadata
     """
     try:
-        db_session = get_session()
-
         # Get notifications
         notifications = db_session.query(NotificationHistory).filter(
             NotificationHistory.user_id == current_user.id
@@ -3221,6 +3195,7 @@ async def get_notification_history(
 async def mark_notification_read(
     notification_id: int,
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Mark notification as read.
@@ -3233,8 +3208,6 @@ async def mark_notification_read(
         Updated notification status
     """
     try:
-        db_session = get_session()
-
         # Get notification
         notification = db_session.query(NotificationHistory).filter(
             NotificationHistory.id == notification_id,
@@ -3276,6 +3249,7 @@ async def mark_notification_read(
 @app.get("/notifications/stats", status_code=status.HTTP_200_OK)
 async def get_notification_stats(
     current_user: object = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Get notification statistics for user.
@@ -3287,8 +3261,6 @@ async def get_notification_stats(
         Notification statistics
     """
     try:
-        db_session = get_session()
-
         # Get stats
         total = db_session.query(NotificationHistory).filter(
             NotificationHistory.user_id == current_user.id
@@ -3345,9 +3317,8 @@ def _require_admin(current_user, db_session):
 
 
 @app.get("/admin/analytics/subject-mastery", status_code=status.HTTP_200_OK)
-async def admin_subject_mastery(current_user=Depends(get_current_user)):
+async def admin_subject_mastery(current_user=Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
     """Average score per subject and difficulty (heatmap). Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_subject_mastery(db_session)
     if not success:
@@ -3360,9 +3331,9 @@ async def admin_weak_topics(
     threshold: float = 70.0,
     limit: int = 20,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Lowest-scoring topics across all users. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_weak_topics(db_session, threshold=threshold, limit=limit)
     if not success:
@@ -3376,9 +3347,9 @@ async def admin_list_questions(
     limit: int = 100,
     offset: int = 0,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """List question-bank entries. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.list_paper_questions(db_session, subject=subject, limit=limit, offset=offset)
     if not success:
@@ -3390,9 +3361,9 @@ async def admin_list_questions(
 async def admin_create_question(
     payload: AdminQuestionCreateInput,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Create a question-bank entry. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.create_paper_question(db_session, payload.model_dump())
     if not success:
@@ -3405,9 +3376,9 @@ async def admin_update_question(
     question_id: int,
     payload: AdminQuestionUpdateInput,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Update a question-bank entry. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     data_in = {k: v for k, v in payload.model_dump().items() if v is not None}
     success, data, error = AdminService.update_paper_question(db_session, question_id, data_in)
@@ -3421,9 +3392,9 @@ async def admin_update_question(
 async def admin_delete_question(
     question_id: int,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Delete a question-bank entry. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, error = AdminService.delete_paper_question(db_session, question_id)
     if not success:
@@ -3448,9 +3419,9 @@ def _csv_response(rows: List[Dict], columns: List[str], filename: str) -> Stream
 async def admin_recent_activity(
     limit: int = 10,
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Most recent quiz completions across all students. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_recent_activity(db_session, limit=limit)
     if not success:
@@ -3464,9 +3435,9 @@ async def admin_report_class_performance(
     days: Optional[int] = None,
     format: str = "json",
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Average score per subject/topic, optionally filtered. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_class_performance(db_session, subject=subject, days=days)
     if not success:
@@ -3486,9 +3457,9 @@ async def admin_report_student_progress(
     days: Optional[int] = None,
     format: str = "json",
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """One student's quiz history over time. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_student_progress(db_session, user_id, days=days)
     if not success:
@@ -3509,9 +3480,9 @@ async def admin_report_weak_topics(
     limit: int = 100,
     format: str = "json",
     current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """Downloadable version of the weak-topics analysis. Admin only."""
-    db_session = get_session()
     _require_admin(current_user, db_session)
     success, data, error = AdminService.get_weak_topics(db_session, threshold=threshold, limit=limit)
     if not success:

@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session as SQLSession
 from sqlalchemy.pool import StaticPool
 from contextlib import contextmanager
+from typing import Iterator
 import os
 
 from src.database.models import Base
@@ -152,9 +153,37 @@ def init_database() -> None:
 
 
 def get_session() -> SQLSession:
-    """Get a new database session."""
+    """
+    Get a new database session.
+
+    The caller owns it and must close it. Prefer get_db_session() inside the
+    API, which ties the session to the request and closes it for you.
+    """
     db_manager = get_db_manager()
     return db_manager.SessionLocal()
+
+
+def get_db_session() -> Iterator[SQLSession]:
+    """
+    FastAPI dependency yielding a session scoped to one request.
+
+    FastAPI caches a dependency's result within a request, so every endpoint
+    and every other dependency asking for this one - including
+    get_current_user - shares a single session. That matters: the User it
+    returns stays attached to the session the endpoint is using, so reading a
+    lazy attribute later cannot raise DetachedInstanceError.
+
+    The session is closed when the request finishes, whether it succeeded or
+    raised. Endpoints previously called get_session() with no finally, so
+    every request leaked a Session; because the engine uses a StaticPool over
+    one SQLite connection, those leaked sessions held transactions open on the
+    single shared connection rather than exhausting a pool.
+    """
+    session = get_session()
+    try:
+        yield session
+    finally:
+        session.close()
 
 
 def close_database() -> None:

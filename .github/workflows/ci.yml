@@ -45,7 +45,7 @@ jobs:
           # by hand; test_notifications covers the same code with a fake SMTP.
           # test_frontend_admin uses node for the JS helpers; ubuntu-latest ships
           # it, and the suite skips those checks rather than failing without it.
-          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config; do
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config test_session_lifecycle; do
             echo "::group::$t"
             python tests/$t.py
             if [ $? -ne 0 ]; then
