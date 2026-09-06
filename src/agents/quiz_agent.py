@@ -4,15 +4,31 @@ Focused ONLY on quiz generation, not answering tutoring questions.
 """
 
 import logging
-from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage
+import src.config as config
 from src.tools.subject_tool import igcse_quiz_tool
 from langgraph.prebuilt import create_react_agent
 
 logger = logging.getLogger(__name__)
 
-# Initialize LLM
-llm = ChatOpenAI(model="gpt-4o-mini")
+# Built on first use, not at import - see the note in chat_tutor_agent.
+_llm = None
+
+
+def get_llm() -> ChatAnthropic:
+    """Return the shared quiz model, creating it on first use."""
+    global _llm
+    if _llm is None:
+        _llm = ChatAnthropic(
+            model=config.claude_model,
+            temperature=0,
+            max_tokens=4096,
+            timeout=60,
+            max_retries=2,
+        )
+    return _llm
+
 
 # Tools for quiz (ONLY quiz tool)
 quiz_tools = [igcse_quiz_tool]
@@ -66,7 +82,7 @@ def create_quiz_agent():
     """
     try:
         agent = create_react_agent(
-            model=llm,
+            model=get_llm(),
             tools=quiz_tools,
             prompt=quiz_sys_msg,
         )

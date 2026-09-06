@@ -4,15 +4,36 @@ Focused ONLY on tutoring/chat, not quiz generation.
 """
 
 import logging
-from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage
+import src.config as config
 from src.tools.subject_tool import answer_french_question_tool, answer_igcse_questions_tool
 from langgraph.prebuilt import create_react_agent
 
 logger = logging.getLogger(__name__)
 
-# Initialize LLM
-llm = ChatOpenAI(model="gpt-4o-mini")
+# Built on first use, not at import. This module was previously constructing a
+# ChatOpenAI at module scope, which validated the API key on construction and so
+# made `import src.main` fail outright wherever no key was set - that is why CI
+# could never import the app, and silently skipped the admin panel's wiring
+# tests. Keep it lazy so importing the app stays free of credentials and network
+# config, whatever a provider decides to validate in its constructor.
+_llm = None
+
+
+def get_llm() -> ChatAnthropic:
+    """Return the shared tutor model, creating it on first use."""
+    global _llm
+    if _llm is None:
+        _llm = ChatAnthropic(
+            model=config.claude_model,
+            temperature=0,
+            max_tokens=4096,
+            timeout=60,
+            max_retries=2,
+        )
+    return _llm
+
 
 # Tools for tutoring (NO quiz tool)
 tutoring_tools = [answer_french_question_tool, answer_igcse_questions_tool]
@@ -76,7 +97,7 @@ def create_chat_tutor_agent():
     """
     try:
         agent = create_react_agent(
-            model=llm,
+            model=get_llm(),
             tools=tutoring_tools,
             prompt=tutoring_sys_msg,
         )

@@ -18,11 +18,11 @@ dependencies = [
     # Persistence and auth
     "sqlalchemy (>=2.0.41,<3.0.0)",
     "bcrypt (>=4.1.3,<5.0.0)",
-    # Model providers: anthropic is the tutor/quiz generator; langchain-openai
-    # is still required by src/agents/*, which instantiate ChatOpenAI.
-    "anthropic (>=0.35.0,<0.36.0)",
+    # Model provider: Claude throughout - the anthropic SDK for the quiz and
+    # essay generators, langchain-anthropic for the LangGraph agents.
+    "anthropic (>=0.69.0,<1.0.0)",
     "langchain (>=0.3.26,<0.4.0)",
-    "langchain-openai (>=0.3.27,<0.4.0)",
+    "langchain-anthropic (>=0.3.16,<0.3.17)",
     "langgraph (>=0.5.0,<0.6.0)",
     # Past-paper extraction
     "pdfplumber (>=0.11.10,<0.12.0)",

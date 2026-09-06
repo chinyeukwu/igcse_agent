@@ -1,7 +1,6 @@
 import hashlib
 import logging
-from click import prompt
-from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage
 from pydantic import SecretStr
 import pandas as pd
@@ -58,20 +57,21 @@ def load_csv(file_path) -> pd.DataFrame | None:
         logger.error(f"Error loading CSV: {e}")
         return None
 
-def create_llm() -> ChatOpenAI | None:
-    """Get or create the singleton ChatOpenAI instance."""
+def create_llm() -> ChatAnthropic | None:
+    """Get or create the singleton ChatAnthropic instance."""
     global _llm_instance
     try:
         if _llm_instance is not None:
             return _llm_instance
 
-        if config.openai_key is None:
-            raise ValueError("OPENAI_API_KEY environment variable is not set.")
+        if config.anthropic_key is None:
+            raise ValueError("ANTHROPIC_API_KEY environment variable is not set.")
 
-        _llm_instance = ChatOpenAI(
-            model="gpt-4o-mini",
+        _llm_instance = ChatAnthropic(
+            model=config.claude_model,
             temperature=0,
-            api_key=SecretStr(config.openai_key),
+            api_key=SecretStr(config.anthropic_key),
+            max_tokens=4096,
             timeout=30,
             max_retries=2,
         )

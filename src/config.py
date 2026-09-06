@@ -16,8 +16,11 @@ except ImportError:
     pass
 
 # ===== API Configuration =====
-openai_key = os.getenv("OPENAI_API_KEY")
 anthropic_key = os.getenv("ANTHROPIC_API_KEY")
+
+# The Claude model used by the LangChain agents and tools. Kept in one place so
+# a model change is a single edit; override with CLAUDE_MODEL to try another.
+claude_model = os.getenv("CLAUDE_MODEL", "claude-opus-5")
 fastapi_url = os.getenv("FASTAPI_URL", "http://localhost:8000")
 fastapi_host = os.getenv("FASTAPI_HOST", "0.0.0.0")
 fastapi_port = int(os.getenv("FASTAPI_PORT", 8000))
