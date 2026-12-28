@@ -311,7 +311,11 @@
                 <div class="section-title">🔐 Account Settings</div>
                 <div class="form-group">
                     <label for="password">Change Password</label>
-                    <input type="password" id="password" placeholder="Enter new password">
+                    <input type="password" id="password" placeholder="Enter new password" autocomplete="new-password">
+                </div>
+                <div class="form-group">
+                    <label for="currentPassword">Current Password</label>
+                    <input type="password" id="currentPassword" placeholder="Needed only to change your password" autocomplete="current-password">
                 </div>
 
                 <div class="btn-group">
@@ -362,7 +366,10 @@
         async function saveProfile() {
             const password = document.getElementById('password').value;
             const body = {};
-            if (password) body.password = password;
+            if (password) {
+                body.password = password;
+                body.current_password = document.getElementById('currentPassword').value;
+            }
 
             // Persist learning preferences locally (no server columns yet).
             const prefs = {
@@ -384,6 +391,7 @@
                         return;
                     }
                     document.getElementById('password').value = '';
+                    document.getElementById('currentPassword').value = '';
                 }
                 alert('Profile updated successfully!');
             } catch (e) {

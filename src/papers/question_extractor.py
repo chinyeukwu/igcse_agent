@@ -17,6 +17,7 @@ from typing import List, Dict, Optional, Any
 from sqlalchemy.orm import Session as DBSession
 
 import src.config as config
+from src.claude_text import text_from_content
 from src.database.models import PaperQuestion
 
 logger = logging.getLogger(__name__)
@@ -193,11 +194,11 @@ class PearsonQuestionExtractor:
             )
             response = client.messages.create(
                 model=config.claude_model,
-                max_tokens=3000,
+                max_tokens=16000,
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": user}],
             )
-            raw = response.content[0].text
+            raw = text_from_content(response.content)
             return PearsonQuestionExtractor._parse_json_array(raw)[:max_questions]
         except Exception as e:
             logger.warning(f"LLM structuring failed for {paper_code}: {e}")

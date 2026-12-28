@@ -20,7 +20,7 @@ Anthropic Claude; quiz questions are modelled on real Pearson past papers.
 
 ## Tech stack
 
-FastAPI · SQLAlchemy + SQLite · Anthropic Claude (`claude-opus-4-8`) ·
+FastAPI · SQLAlchemy + SQLite · Anthropic Claude (`claude-opus-5` by default) ·
 custom HTML/CSS/JS frontend (served from `src/frontend/`).
 
 ## Prerequisites
@@ -54,7 +54,7 @@ python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
 
 Then open:
 
-- `/` — chat tutor
+- `/` — chat tutor (sign-in required)
 - `/login` — sign in / create an account
 - `/quiz` — take a quiz
 - `/dashboard` — progress & analytics
@@ -64,6 +64,15 @@ Then open:
 
 The first account you create is a normal student. Grant admin via the database
 (`users.role = 'admin'`) if you need the admin panel.
+
+## Limits
+
+Set these in the environment or `.env`:
+
+- `AI_DAILY_REQUEST_LIMIT` (default 50) — requests per user per UTC day that may
+  call Claude: new chat answers, quizzes, and essay marking.
+- `MAX_LOGIN_ATTEMPTS` (default 5) within `LOGIN_LOCKOUT_MINUTES` (default 15) —
+  failed logins for one username from one address before it is blocked.
 
 ## Pearson question extraction (optional, improves quiz quality)
 
@@ -95,6 +104,7 @@ python tests/test_frontend_admin.py  # admin panel HTML/JS
 python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 python tests/test_model_config.py    # Claude model id comes from config
 python tests/test_session_lifecycle.py  # DB sessions are closed per request
+python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```
 
 Each suite calls `use_temp_database()` from `tests/test_support.py` first, so it

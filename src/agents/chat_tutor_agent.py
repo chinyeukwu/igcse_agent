@@ -27,9 +27,8 @@ def get_llm() -> ChatAnthropic:
     if _llm is None:
         _llm = ChatAnthropic(
             model=config.claude_model,
-            temperature=0,
-            max_tokens=4096,
-            timeout=60,
+            max_tokens=8000,
+            timeout=120,
             max_retries=2,
         )
     return _llm

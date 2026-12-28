@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import SecretStr
 import pandas as pd
 import src.config as config
+from src.claude_text import text_from_content
 from pathlib import Path
 from langchain_core.tools import tool
 
@@ -69,10 +70,9 @@ def create_llm() -> ChatAnthropic | None:
 
         _llm_instance = ChatAnthropic(
             model=config.claude_model,
-            temperature=0,
             api_key=SecretStr(config.anthropic_key),
-            max_tokens=4096,
-            timeout=30,
+            max_tokens=8000,
+            timeout=120,
             max_retries=2,
         )
         return _llm_instance
@@ -96,7 +96,7 @@ def query_llm(prompt) -> dict:
         # Get the response from the LLM
         response = chatllm.invoke([HumanMessage(content=prompt)])
         logger.debug(response.content)
-        result = {"llmresponse": str(response.content)}
+        result = {"llmresponse": text_from_content(response.content)}
 
         # Cache the response
         _llm_cache[cache_key] = result
@@ -105,7 +105,7 @@ def query_llm(prompt) -> dict:
         return result
     except Exception as e:
         logger.error(f"Error querying LLM: {e}")
-        return ""
+        return {"error": "LLM request failed."}
 
 def analyze_csv_with_llm(data, query) -> str | None:
     """Generate a prompt for the LLM to analyze the CSV data."""

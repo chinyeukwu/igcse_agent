@@ -4,7 +4,7 @@ Follows SonarQube standards for security, maintainability, and reliability.
 """
 
 from datetime import datetime, timedelta
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text, Float, Index
+from sqlalchemy import Column, Integer, String, Boolean, Date, DateTime, ForeignKey, Text, Float, Index, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
@@ -63,6 +63,29 @@ class Session(Base):
 
 # Index for efficiently querying active sessions
 __session_index = Index("ix_session_user_expires", Session.user_id, Session.expires_at)
+
+
+class LoginFailure(Base):
+    """A failed login, kept only while it counts towards the lockout."""
+
+    __tablename__ = "login_failures"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String(50), nullable=False, index=True)  # as typed; may not exist
+    ip_address = Column(String(45), nullable=False)
+    attempted_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class AIUsage(Base):
+    """How many Claude-backed requests a user made on one UTC day."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (UniqueConstraint("user_id", "usage_date", name="uq_ai_usage_user_date"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    usage_date = Column(Date, nullable=False)
+    request_count = Column(Integer, default=0, nullable=False)
 
 
 class AuditLog(Base):

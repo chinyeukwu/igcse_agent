@@ -10,8 +10,11 @@ from typing import Tuple
 class StatusDetector:
     """Detects and tracks online/offline status with configurable checks."""
 
-    # Default hosts to check connectivity (primary + fallback)
+    # Default hosts to check connectivity (primary + fallback). The Claude API
+    # comes first because it is what the app needs; many networks and cloud hosts
+    # block direct DNS traffic, which made a working server report itself offline.
     DEFAULT_CHECK_HOSTS = [
+        ("api.anthropic.com", 443),
         ("8.8.8.8", 53),          # Google DNS
         ("1.1.1.1", 53),          # Cloudflare DNS
         ("208.67.222.222", 53)    # OpenDNS
@@ -37,8 +40,8 @@ class StatusDetector:
         for host, port in hosts_to_check:
             try:
                 # Create a socket and attempt connection
-                socket.create_connection((host, port), timeout=timeout_seconds)
-                return True
+                with socket.create_connection((host, port), timeout=timeout_seconds):
+                    return True
 
             except (socket.error, socket.timeout, OSError):
                 # This host is unreachable, try next

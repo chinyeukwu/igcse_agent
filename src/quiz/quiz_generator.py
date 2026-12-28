@@ -12,6 +12,7 @@ import os
 from typing import List, Dict, Any, Tuple
 from anthropic import Anthropic
 import src.config as config
+from src.claude_text import text_from_content
 from src.papers.reference_manager import PaperReferenceManager
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ class QuizGenerator:
             api_key = os.getenv("ANTHROPIC_API_KEY")
             if not api_key:
                 raise ValueError("ANTHROPIC_API_KEY environment variable not set")
-            cls._client = Anthropic(api_key=api_key)
+            cls._client = Anthropic(api_key=api_key, timeout=120)
         return cls._client
 
     @classmethod
@@ -440,7 +441,7 @@ Your role is to generate high-quality quiz questions that closely match Edexcel 
             client = cls.get_client()
             response = client.messages.create(
                 model=config.claude_model,
-                max_tokens=2000,
+                max_tokens=16000,
                 system=[
                     {
                         "type": "text",
@@ -456,7 +457,7 @@ Your role is to generate high-quality quiz questions that closely match Edexcel 
                 ]
             )
 
-            response_text = response.content[0].text
+            response_text = text_from_content(response.content)
 
             # Log cache usage
             usage = response.usage

@@ -102,6 +102,7 @@ class DifficultyCalibrationService:
     @staticmethod
     def get_or_create_profile(db: DBSession, user_id: int, subject: str) -> StudentDifficultyProfile:
         """Get or create difficulty profile for student."""
+        subject = subject.lower()
         profile = db.query(StudentDifficultyProfile).filter(
             StudentDifficultyProfile.user_id == user_id,
             StudentDifficultyProfile.subject == subject
@@ -195,7 +196,7 @@ class QuizAttemptService:
         """Create a new quiz attempt record."""
         attempt = QuizAttempt(
             user_id=user_id,
-            subject=subject,
+            subject=subject.lower(),
             difficulty_level=difficulty_level,
             question_count=question_count,
             score_percentage=0.0,
@@ -274,6 +275,53 @@ class QuizAttemptService:
 
         logger.info(f"Completed quiz attempt {attempt_id} with score {attempt.score_percentage:.1f}%")
         return attempt
+
+    @staticmethod
+    def record_submitted_quiz(
+        db: DBSession,
+        user_id: int,
+        subject: str,
+        difficulty_level: str,
+        questions: List[Dict[str, Any]],
+        user_answers: List[Any],
+        time_taken_seconds: Optional[int] = None
+    ) -> QuizAttempt:
+        """
+        Store a quiz submitted in one go as a completed attempt.
+
+        /quiz/submit saves to quiz_history, but the adaptive features
+        (performance, topics due, practice plan, recommended difficulty) read
+        quiz_attempts, so without this they never see a real quiz.
+        """
+        def option_text(options: List[Any], index: Any) -> str:
+            if isinstance(index, int) and 0 <= index < len(options):
+                return str(options[index])
+            return "(no answer)"
+
+        attempt = QuizAttempt(
+            user_id=user_id,
+            subject=subject.lower(),
+            difficulty_level=difficulty_level.lower(),
+            question_count=len(questions),
+            score_percentage=0.0,
+            status="in_progress"
+        )
+        for question, chosen in zip(questions, user_answers):
+            options = question.get("options") or []
+            correct = question.get("correct_answer", -1)
+            is_correct = chosen == correct
+            attempt.student_answers.append(StudentAnswer(
+                question_text=str(question.get("question", "")),
+                student_answer=option_text(options, chosen),
+                correct_answer=option_text(options, correct),
+                is_correct=is_correct,
+                score_earned=1.0 if is_correct else 0.0,
+                marks_total=1.0,
+                feedback=question.get("explanation")
+            ))
+        db.add(attempt)
+        db.flush()
+        return QuizAttemptService.complete_quiz_attempt(db, attempt.id, time_taken_seconds)
 
     @staticmethod
     def get_user_quiz_history(
