@@ -8,6 +8,7 @@ from typing import Dict, Any, Tuple
 from anthropic import Anthropic
 
 import src.config as config
+from src.claude_text import text_from_content
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class EssayEvaluationService:
             api_key = os.getenv("ANTHROPIC_API_KEY")
             if not api_key:
                 raise ValueError("ANTHROPIC_API_KEY environment variable not set")
-            cls._client = Anthropic(api_key=api_key)
+            cls._client = Anthropic(api_key=api_key, timeout=120)
         return cls._client
 
     @staticmethod
@@ -97,7 +98,7 @@ RESPOND WITH ONLY VALID JSON (no markdown, no code blocks):
         try:
             response = client.messages.create(
                 model=config.claude_model,
-                max_tokens=1500,
+                max_tokens=8000,
                 messages=[
                     {
                         "role": "user",
@@ -106,7 +107,7 @@ RESPOND WITH ONLY VALID JSON (no markdown, no code blocks):
                 ]
             )
 
-            response_text = response.content[0].text
+            response_text = text_from_content(response.content)
 
             # Parse JSON response
             try:
@@ -204,7 +205,7 @@ RESPOND WITH ONLY VALID JSON (no markdown):
         try:
             response = client.messages.create(
                 model=config.claude_model,
-                max_tokens=2000,
+                max_tokens=8000,
                 messages=[
                     {
                         "role": "user",
@@ -213,7 +214,7 @@ RESPOND WITH ONLY VALID JSON (no markdown):
                 ]
             )
 
-            response_text = response.content[0].text
+            response_text = text_from_content(response.content)
             rubric = json.loads(response_text)
             logger.info(f"Generated rubric for essay: {rubric.get('question_summary', 'unknown')}")
             return rubric

@@ -101,7 +101,7 @@ class PracticePlanService:
         # Get current difficulty level
         difficulty_profile = db.query(StudentDifficultyProfile).filter(
             StudentDifficultyProfile.user_id == user_id,
-            StudentDifficultyProfile.subject == subject
+            StudentDifficultyProfile.subject == subject.lower()
         ).first()
 
         current_difficulty = difficulty_profile.current_difficulty if difficulty_profile else "medium"

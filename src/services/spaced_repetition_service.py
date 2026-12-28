@@ -80,7 +80,7 @@ class TopicPerformanceService:
         # Get recent quiz attempts for this subject
         attempts = db.query(QuizAttempt).filter(
             QuizAttempt.user_id == user_id,
-            QuizAttempt.subject == subject,
+            QuizAttempt.subject == subject.lower(),
             QuizAttempt.status == "completed",
             QuizAttempt.completed_at >= cutoff_date
         ).all()
@@ -100,6 +100,7 @@ class TopicPerformanceService:
                     topic_performance["general"] = {
                         "attempts": 0,
                         "correct_count": 0,
+                        "answer_count": 0,
                         "total_score": 0.0,
                         "last_attempted": None,
                     }
@@ -107,14 +108,16 @@ class TopicPerformanceService:
                 topic_perf = topic_performance["general"]
                 topic_perf["attempts"] += 1
                 topic_perf["correct_count"] += sum(1 for a in answers if a.is_correct)
+                topic_perf["answer_count"] += len(answers)
                 topic_perf["total_score"] += attempt.score_percentage
-                topic_perf["last_attempted"] = attempt.completed_at
+                if topic_perf["last_attempted"] is None or attempt.completed_at > topic_perf["last_attempted"]:
+                    topic_perf["last_attempted"] = attempt.completed_at
 
         # Calculate statistics for each topic
         result = {}
         for topic, perf in topic_performance.items():
             attempts = perf["attempts"]
-            accuracy = (perf["correct_count"] / (attempts * 5) * 100) if attempts > 0 else 0  # Assuming ~5 questions per attempt
+            accuracy = perf["correct_count"] / perf["answer_count"] * 100
             average_score = perf["total_score"] / attempts if attempts > 0 else 0
 
             # Determine proficiency level

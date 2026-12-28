@@ -736,6 +736,7 @@
         };
 
         // DOM Elements
+        AUTH.requireAuth();
         const chatInput = document.getElementById('chat-input');
         const sendBtn = document.getElementById('send-btn');
         const messagesContainer = document.getElementById('messages');
@@ -843,7 +844,7 @@
 
             try {
                 // Call the API
-                const response = await fetch('/api/query', {
+                const response = await AUTH.authFetch('/api/query', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -856,7 +857,12 @@
                 });
 
                 if (!response.ok) {
-                    throw new Error(`API error: ${response.status}`);
+                    const problem = await response.json().catch(() => ({}));
+                    removeTypingIndicator();
+                    addMessage('ai', typeof problem.detail === 'string'
+                        ? problem.detail
+                        : 'Sorry, something went wrong. Please try again.');
+                    return;
                 }
 
                 const data = await response.json();
@@ -906,8 +912,14 @@
         }
 
         function parseMessageContent(content) {
-            // Simple markdown-like parsing
-            let html = content
+            // Escape first: the text comes from users and the model, and the
+            // result is assigned to innerHTML. Only our own tags may survive.
+            let html = String(content)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
                 .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
                 .replace(/`(.*?)`/g, '<code>$1</code>')
                 .replace(/\n/g, '<br>');

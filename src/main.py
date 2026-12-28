@@ -14,10 +14,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, status, Depends, HTTPException, Header, Request
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse, StreamingResponse
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from langchain_core.messages import HumanMessage
 from pathlib import Path
 
@@ -27,6 +28,9 @@ from sqlalchemy.orm import Session as DBSession
 from src.database import get_db_manager, init_database, get_session, get_db_session
 from src.auth import UserService
 from src.security import InputValidator, ResponseValidator, AuditLogger
+from src.security.usage_limits import AIQuota, LoginLimiter
+from src.claude_text import text_from_content
+import src.config as config
 from src.offline import CacheManager, SyncManager, StatusDetector
 from src.quiz import QuizGenerator, QuizService
 from src.admin import AdminService
@@ -42,7 +46,7 @@ from src.services import (
     NotificationPreferences
 )
 from src.database.models import QuizAttempt, StudentAnswer, StudentDifficultyProfile, User, NotificationHistory, Session
-from src.auth.password_utils import hash_password
+from src.auth.password_utils import hash_password, validate_password_strength, verify_password
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -234,11 +238,12 @@ class QuizAttemptCompleteInput(BaseModel):
 
 class EssayEvaluationInput(BaseModel):
     """Evaluate an essay-type answer."""
-    student_essay: str
-    question_text: str
-    model_answer: str
-    marking_scheme: str
-    marks_total: int = 10
+    # Length limits keep one request from sending an unbounded, costly prompt.
+    student_essay: str = Field(max_length=20000)
+    question_text: str = Field(max_length=5000)
+    model_answer: str = Field(max_length=20000)
+    marking_scheme: str = Field(max_length=10000)
+    marks_total: int = Field(default=10, ge=1, le=100)
     subject: str = "English"
     difficulty: str = "medium"
 
@@ -364,6 +369,15 @@ def get_current_user(token: str = Depends(get_auth_token), db_session: DBSession
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication failed",
+        )
+
+
+def require_ai_quota(db_session: DBSession, user_id: int) -> None:
+    """Count a request that will call Claude, or raise 429 at the daily limit."""
+    if not AIQuota.try_consume(db_session, user_id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You have reached today's limit for AI requests. Please try again tomorrow.",
         )
 
 
@@ -611,6 +625,13 @@ async def login(data: UserLoginInput, request: Request, db_session: DBSession = 
         # Capture client IP for the session/audit trail.
         client_ip = request.client.host if request.client else None
 
+        if LoginLimiter.is_blocked(db_session, data.username, client_ip):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed attempts. Please try again in {config.login_lockout_minutes} minutes.",
+                headers={"Retry-After": str(config.login_lockout_minutes * 60)},
+            )
+
         success, error_msg, token, user = UserService.login_user(
             db_session,
             username=data.username,
@@ -619,11 +640,13 @@ async def login(data: UserLoginInput, request: Request, db_session: DBSession = 
         )
 
         if not success:
+            LoginLimiter.record_failure(db_session, data.username, client_ip)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=error_msg,
             )
 
+        LoginLimiter.clear(db_session, data.username, client_ip)
         logger.info(f"User logged in: {data.username}")
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -682,6 +705,7 @@ class UserProfileUpdateInput(BaseModel):
     full_name: Optional[str] = None
     theme_preference: Optional[str] = None
     password: Optional[str] = None
+    current_password: Optional[str] = None  # required when changing password
 
 
 def _compute_streak(history: list) -> int:
@@ -744,6 +768,7 @@ async def get_user_profile(current_user = Depends(get_current_user), db_session:
 async def update_user_profile(
     data: UserProfileUpdateInput,
     current_user = Depends(get_current_user),
+    token: str = Depends(get_auth_token),
     db_session: DBSession = Depends(get_db_session),
 ):
     """Update editable profile fields (full_name, theme, password)."""
@@ -760,12 +785,23 @@ async def update_user_profile(
             user.theme_preference = data.theme_preference
             updated.append("theme_preference")
         if data.password:
-            if len(data.password) < 8:
+            # 400, not 401: the frontend treats 401 as an expired session.
+            if not verify_password(data.current_password or "", user.password_hash):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Password must be at least 8 characters",
+                    detail="Current password is incorrect",
+                )
+            is_strong, strength_error = validate_password_strength(data.password)
+            if not is_strong:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=strength_error,
                 )
             user.password_hash = hash_password(data.password)
+            # Sign out every other device, in case the old password was known.
+            db_session.query(Session).filter(
+                Session.user_id == user.id, Session.token != token
+            ).delete(synchronize_session=False)
             updated.append("password")
 
         db_session.commit()
@@ -840,8 +876,6 @@ async def process_query(
     Returns:
         Agent response or cached response, or offline message
     """
-    db_session = None
-    
     try:
         query = input_data.query
         user_id = current_user.id
@@ -876,7 +910,7 @@ async def process_query(
 
         # ===== PHASE 2: CONNECTIVITY CHECK AND OFFLINE CACHE =====
 
-        is_online, status_msg = StatusDetector.check_with_fallback()
+        is_online, status_msg = await asyncio.to_thread(StatusDetector.check_with_fallback)
         logger.info(f"Connectivity status for user {current_user.username}: {status_msg}")
 
         if not is_online:
@@ -913,13 +947,15 @@ async def process_query(
 
         # ===== PHASE 3: AGENT PROCESSING =====
 
+        require_ai_quota(db_session, current_user.id)
+
         message = HumanMessage(content=query, role="user")
         agent = create_agent()
 
         initial_state = {"messages": [message]}
         output = await asyncio.to_thread(agent.invoke, initial_state)
 
-        response = output["messages"][-1].content
+        response = text_from_content(output["messages"][-1].content)
 
         # Clean LaTeX notation from response
         response = clean_response(response)
@@ -1040,10 +1076,14 @@ async def process_query(
         )
 
 @app.post("/api/query", status_code=status.HTTP_200_OK)
-async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_db_session)):
+async def api_query(
+    input_data: QueryInput,
+    current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
+):
     """
-    Public API endpoint for chat interface queries.
-    Does not require authentication for basic chat functionality.
+    Chat interface queries. Requires authentication: each new answer spends
+    Claude credit, so it also counts towards the user's daily limit.
     """
     try:
         query = input_data.query
@@ -1056,7 +1096,7 @@ async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_
         # Remove strict scope checking to allow the agent to handle subject validation
 
         # Check connectivity
-        is_online, status_msg = StatusDetector.check_with_fallback()
+        is_online, status_msg = await asyncio.to_thread(StatusDetector.check_with_fallback)
 
         # Try to get cached response first
         if is_online:
@@ -1079,6 +1119,8 @@ async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_
                 )
 
         # Generate new response using orchestrator routing
+        require_ai_quota(db_session, current_user.id)
+
         try:
             from src.agents.orchestrator import route_query
 
@@ -1109,7 +1151,9 @@ async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_
                 answer = str(response)
 
             # Clean response to remove LaTeX notation
-            answer = clean_response(answer)
+            answer = clean_response(text_from_content(answer))
+            if not answer:
+                raise ValueError("Claude returned no text")
 
             # Cache the response if online
             if is_online:
@@ -1132,12 +1176,9 @@ async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_
             logger.error(f"Agent error in API query: {str(agent_error)}", exc_info=True)
             import traceback
             logger.error(f"Full traceback: {traceback.format_exc()}")
-            return JSONResponse(
-                status_code=status.HTTP_200_OK,
-                content={
-                    "response": f"Error: {str(agent_error)[:200]}",
-                    "cached": False,
-                }
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The tutor could not answer just now. Please try again.",
             )
 
     except HTTPException:
@@ -1146,7 +1187,7 @@ async def api_query(input_data: QueryInput, db_session: DBSession = Depends(get_
         logger.error(f"API query error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error processing query: {str(e)[:100]}",
+            detail="An error occurred while processing your query",
         )
 
 # ===== Offline & Sync Endpoints =====
@@ -1352,6 +1393,7 @@ async def cleanup_expired_cache(current_user = Depends(get_current_user), db_ses
 async def generate_quiz(
     quiz_input: QuizGenerateInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Generate a fresh quiz with specified parameters.
@@ -1375,7 +1417,10 @@ async def generate_quiz(
         logger.info(
             f"Generating quiz with {len(exclude_set)} excluded questions for subject: {quiz_input.subject}"
         )
-        success, questions, error_msg = QuizGenerator.generate_quiz(
+        require_ai_quota(db_session, current_user.id)
+        # In a thread: the call waits on Claude and would block every other user.
+        success, questions, error_msg = await asyncio.to_thread(
+            QuizGenerator.generate_quiz,
             subject=quiz_input.subject,
             difficulty=quiz_input.difficulty,
             question_count=quiz_input.question_count,
@@ -1468,6 +1513,22 @@ async def submit_quiz(
                 detail="Failed to save quiz attempt",
             )
         
+        # Feed the adaptive features. The quiz itself is already saved, so a
+        # failure here must not turn a successful submission into an error.
+        try:
+            QuizAttemptService.record_submitted_quiz(
+                db_session,
+                user_id=user_id,
+                subject=quiz_data.subject,
+                difficulty_level=quiz_data.difficulty,
+                questions=quiz_data.questions,
+                user_answers=quiz_data.user_answers,
+                time_taken_seconds=quiz_data.time_taken_seconds,
+            )
+        except Exception as e:
+            db_session.rollback()
+            logger.error(f"Quiz {quiz_id} saved, but adaptive data was not: {str(e)}")
+
         # Calculate score
         score, correct_count = QuizService.calculate_score(
             quiz_data.questions,
@@ -1584,7 +1645,9 @@ async def get_quiz_statistics(current_user = Depends(get_current_user), db_sessi
         )
 
 
-@app.get("/quiz/{quiz_id}", status_code=status.HTTP_200_OK)
+# ":int" matters: without it this route also captures /quiz/performance and the
+# other /quiz/<name> routes declared below.
+@app.get("/quiz/{quiz_id:int}", status_code=status.HTTP_200_OK)
 async def get_quiz_detail(
     quiz_id: int,
     current_user = Depends(get_current_user),
@@ -1662,6 +1725,8 @@ async def start_quiz_attempt(
         # Use recommended difficulty if not specified
         difficulty = quiz_input.difficulty or profile.current_difficulty
 
+        require_ai_quota(db_session, current_user.id)
+
         # Create quiz attempt record
         attempt = QuizAttemptService.create_quiz_attempt(
             db_session,
@@ -1672,7 +1737,8 @@ async def start_quiz_attempt(
         )
 
         # Generate questions
-        success, questions, error = QuizGenerator.generate_quiz(
+        success, questions, error = await asyncio.to_thread(
+            QuizGenerator.generate_quiz,
             subject=quiz_input.subject,
             difficulty=difficulty,
             question_count=quiz_input.question_count
@@ -1962,6 +2028,7 @@ async def get_recommended_difficulty(
 async def evaluate_essay_answer(
     evaluation_input: EssayEvaluationInput,
     current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
 ):
     """
     Evaluate an essay-type answer using Claude AI.
@@ -1976,7 +2043,9 @@ async def evaluate_essay_answer(
         Score, feedback, and detailed rubric analysis
     """
     try:
-        score, feedback, rubric = EssayEvaluationService.evaluate_essay(
+        require_ai_quota(db_session, current_user.id)
+        score, feedback, rubric = await asyncio.to_thread(
+            EssayEvaluationService.evaluate_essay,
             student_essay=evaluation_input.student_essay,
             question_text=evaluation_input.question_text,
             model_answer=evaluation_input.model_answer,
@@ -1985,6 +2054,13 @@ async def evaluate_essay_answer(
             subject=evaluation_input.subject,
             difficulty=evaluation_input.difficulty
         )
+
+        # The service reports failure as a zero score; never show that as a mark.
+        if "error" in rubric:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The essay could not be marked just now. Please try again.",
+            )
 
         logger.info(f"Essay evaluated for {current_user.username}: {score}/{evaluation_input.marks_total}")
 
@@ -1999,6 +2075,8 @@ async def evaluate_essay_answer(
             }
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Essay evaluation error: {str(e)}")
         raise HTTPException(
@@ -2127,7 +2205,7 @@ async def get_topics_due_for_review(
             status_code=status.HTTP_200_OK,
             content={
                 "subject": subject,
-                "topics_due": topics,
+                "topics_due": jsonable_encoder(topics),
                 "total_due": len(topics),
             }
         )
@@ -2174,7 +2252,7 @@ async def get_study_schedule(
             content={
                 "subject": subject,
                 "days_ahead": days_ahead,
-                "schedule": schedule,
+                "schedule": jsonable_encoder(schedule),
             }
         )
 
@@ -2216,7 +2294,7 @@ async def get_topic_performance(
             status_code=status.HTTP_200_OK,
             content={
                 "subject": subject,
-                "topics": performance,
+                "topics": jsonable_encoder(performance),
             }
         )
 

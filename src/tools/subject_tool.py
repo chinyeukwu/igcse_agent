@@ -301,6 +301,17 @@ def format_response(response: dict) -> dict:
     """
 
     logger.debug(f"Raw response: {response}")
+    raw = str(response) if response else ""
+    if not raw:
+        return {"error": "The tutor could not generate an answer. Please try again."}
+
+    # Usually the reply is already valid JSON, perhaps inside a code fence. Parse
+    # it untouched first: the quote repairs below damage text with apostrophes.
+    try:
+        jsonresponse = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    except ValueError:
+        jsonresponse = None
+
     cleaned_response = str(response).replace("\n", "").replace("'", '"').strip()
     # Fix unescaped double quotes inside values (e.g., Eva"s -> Eva's)
     cleaned_response = UNESCAPED_QUOTE_PATTERN.sub(r"\1'\2", cleaned_response)
@@ -309,7 +320,8 @@ def format_response(response: dict) -> dict:
     logger.debug(f"Cleaned response: {cleaned_response}")
 
     try:
-        jsonresponse = json.loads(cleaned_response)
+        if jsonresponse is None:
+            jsonresponse = json.loads(cleaned_response)
         logger.debug(f"JSON response: {jsonresponse}")
         if "quiz" in jsonresponse and isinstance(jsonresponse["quiz"], dict):
             questions = jsonresponse["quiz"].get("questions", [])
@@ -324,12 +336,12 @@ def format_response(response: dict) -> dict:
             key_points = jsonresponse["answer"].get("key_points", [])
             conclusion = jsonresponse["answer"].get("conclusion", "")
             if isinstance(key_points, str):
-                key_points = list(key_points)
+                key_points = [key_points]
             if conclusion and isinstance(conclusion, str):
                 conclusion = [conclusion]
             logger.debug(f"Key Points: {key_points}\nConclusion: {conclusion}")
             return {"Key Points": key_points, "Conclusion": conclusion}
-        return {}
+        return {"answer": raw}
     except Exception as e:
-        logger.error(f"Error parsing response: {e}")
-        return {}
+        logger.warning(f"Reply was not the expected JSON, passing it on as text: {e}")
+        return {"answer": raw}

@@ -46,6 +46,12 @@ session_cleanup_interval = int(os.getenv("SESSION_CLEANUP_INTERVAL", 24))
 # Maximum login attempts before lockout
 max_login_attempts = int(os.getenv("MAX_LOGIN_ATTEMPTS", 5))
 
+# Minutes a failed login counts towards the lockout
+login_lockout_minutes = int(os.getenv("LOGIN_LOCKOUT_MINUTES", 15))
+
+# Requests per user per day (UTC) that may call Claude: chat, quizzes, essays
+ai_daily_request_limit = int(os.getenv("AI_DAILY_REQUEST_LIMIT", 50))
+
 # Password requirements (SonarQube S2053 compliance)
 min_password_length = int(os.getenv("MIN_PASSWORD_LENGTH", 8))
 require_password_complexity = os.getenv("REQUIRE_PASSWORD_COMPLEXITY", "true").lower() == "true"
