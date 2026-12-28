@@ -17,6 +17,8 @@ dependencies = [
     "email-validator (>=2.1.1,<3.0.0)",
     # Persistence and auth
     "sqlalchemy (>=2.0.41,<3.0.0)",
+    "psycopg[binary] (>=3.2,<3.4)",
+    "alembic (>=1.16,<2.0.0)",
     "bcrypt (>=4.1.3,<5.0.0)",
     # Model provider: Claude throughout - the anthropic SDK for the quiz and
     # essay generators, langchain-anthropic for the LangGraph agents.

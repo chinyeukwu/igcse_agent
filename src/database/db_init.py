@@ -5,16 +5,37 @@ Follows SonarQube standards for security and resource management.
 
 import logging
 from pathlib import Path
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import sessionmaker, Session as SQLSession
 from sqlalchemy.pool import StaticPool
 from contextlib import contextmanager
 from typing import Iterator
 import os
 
+import src.config as config
 from src.database.models import Base
 
 logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Arbitrary, but must never change: it is how instances starting at the same
+# time agree on which of them runs the migrations.
+MIGRATION_LOCK_ID = 4715023
+
+
+def postgres_url(value: str) -> URL:
+    """
+    Parse a PostgreSQL URL and select the installed driver (psycopg 3).
+
+    Hosts hand out postgres:// or postgresql:// URLs; SQLAlchemy rejects the
+    first and would look for psycopg2 with the second.
+    """
+    url = make_url(value.replace("postgres://", "postgresql://", 1))
+    if url.get_backend_name() != "postgresql":
+        raise ValueError("DATABASE_URL must be a PostgreSQL URL; use DATABASE_PATH for SQLite")
+    return url.set(drivername="postgresql+psycopg")
 
 
 class DatabaseManager:
@@ -25,11 +46,19 @@ class DatabaseManager:
         Initialize database manager.
 
         Args:
-            db_path: Path to SQLite database file. If None, uses default location.
+            db_path: Path to SQLite database file. If None, uses IGCSE_DB_PATH,
+                then the PostgreSQL DATABASE_URL, then the default SQLite file.
         """
-        if db_path is None:
+        self.url: URL | None = None
+        # IGCSE_DB_PATH wins so that the test suites, which set it, can never
+        # touch a real database named in the environment or .env.
+        if db_path is None and config.database_url and not os.getenv("IGCSE_DB_PATH", "").strip():
+            self.url = postgres_url(config.database_url)
+            db_path = self.url.render_as_string(hide_password=True)
+        elif db_path is None:
             db_path = self._get_default_db_path()
 
+        # Where the data lives, safe to log: never contains the password.
         self.db_path = db_path
         self.engine = None
         self.SessionLocal = None
@@ -54,13 +83,31 @@ class DatabaseManager:
             db_path.parent.mkdir(parents=True, exist_ok=True)
             return str(db_path)
 
-        base_dir = Path(__file__).resolve().parent.parent.parent
-        db_dir = base_dir / "data"
-        db_dir.mkdir(parents=True, exist_ok=True)
-        return str(db_dir / "igcse_tutor.db")
+        db_path = Path(config.database_path).expanduser()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        return str(db_path)
+
+    @property
+    def is_postgres(self) -> bool:
+        """True when connected to PostgreSQL rather than local SQLite."""
+        return self.url is not None
 
     def _initialize_engine(self) -> None:
         """Initialize SQLAlchemy engine with proper configuration."""
+        if self.is_postgres:
+            self.engine = create_engine(
+                self.url,
+                pool_size=config.db_pool_size,
+                max_overflow=config.db_max_overflow,
+                pool_timeout=10,
+                pool_pre_ping=True,  # hosts drop idle connections
+                pool_recycle=300,
+                connect_args={"connect_timeout": 10},
+            )
+            self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
+            logger.info(f"Database engine initialized: {self.db_path}")
+            return
+
         try:
             # Create SQLite database URL
             db_url = f"sqlite:///{self.db_path}"
@@ -93,13 +140,39 @@ class DatabaseManager:
             raise
 
     def init_db(self) -> None:
-        """Create all database tables."""
+        """
+        Bring the schema up to date.
+
+        PostgreSQL is migrated with Alembic. Local SQLite just gets any missing
+        tables created; changed columns there need a fresh file.
+        """
+        if self.is_postgres:
+            self._migrate()
+            return
         try:
             Base.metadata.create_all(bind=self.engine)
             logger.info("Database tables created successfully")
         except Exception as e:
             logger.error(f"Failed to initialize database tables: {str(e)}")
             raise
+
+    def _migrate(self) -> None:
+        """Run pending migrations, one instance at a time."""
+        from alembic import command
+        from alembic.config import Config
+
+        alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+        with self.engine.begin() as connection:
+            # Released automatically when this transaction ends.
+            connection.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": MIGRATION_LOCK_ID})
+            alembic_config.attributes["connection"] = connection
+            command.upgrade(alembic_config, "head")
+        logger.info("Database migrations are up to date")
+
+    def ping(self) -> None:
+        """Raise if the database cannot answer a query."""
+        with self.engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
 
     @contextmanager
     def get_session(self):

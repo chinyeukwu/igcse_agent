@@ -27,6 +27,7 @@ import uuid
 from pathlib import Path
 
 _temp_dir: str | None = None
+_temp_postgres: str | None = None
 
 
 def use_temp_database() -> str:
@@ -37,6 +38,9 @@ def use_temp_database() -> str:
     Returns the path to the temporary database file.
     """
     global _temp_dir
+
+    if os.getenv("TEST_DATABASE_URL"):
+        return _use_temp_postgres(os.environ["TEST_DATABASE_URL"])
 
     if _temp_dir is not None:
         return os.environ["IGCSE_DB_PATH"]
@@ -58,6 +62,44 @@ def use_temp_database() -> str:
 
     atexit.register(_cleanup)
     return db_path
+
+
+def _use_temp_postgres(server_url: str) -> str:
+    """
+    Create a new database on the server TEST_DATABASE_URL points at, use it for
+    this process, and drop it at exit. Existing databases are never touched.
+    """
+    global _temp_postgres
+
+    if _temp_postgres is None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import src.config as config
+        from sqlalchemy import create_engine, text
+        from src.database import close_database, init_database
+        from src.database.db_init import postgres_url
+
+        server = postgres_url(server_url)
+        name = f"igcse_test_{uuid.uuid4().hex[:12]}"
+        admin = create_engine(server, isolation_level="AUTOCOMMIT")
+
+        def run(statement: str) -> None:
+            with admin.connect() as connection:
+                connection.execute(text(statement))
+            admin.dispose()
+
+        run(f"CREATE DATABASE {name}")
+        close_database()
+        os.environ.pop("IGCSE_DB_PATH", None)
+        _temp_postgres = server.set(database=name).render_as_string(hide_password=False)
+        os.environ["DATABASE_URL"] = config.database_url = _temp_postgres
+
+        def drop() -> None:
+            close_database()
+            run(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+
+        atexit.register(drop)
+        init_database()
+    return _temp_postgres
 
 
 def _cleanup() -> None:
