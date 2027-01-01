@@ -14,6 +14,7 @@ from sqlalchemy.orm import joinedload
 
 from src.database import get_session
 from src.database.models import User, AuditLog, QuizHistory, Session, OfflineCache, AdminSettings, PaperQuestion
+from src.privacy import delete_account
 
 
 class AdminService:
@@ -28,6 +29,7 @@ class AdminService:
     ACTION_DISABLE = "disable"
     ACTION_RESET_PASSWORD = "reset_password"
     ACTION_DEACTIVATE = "deactivate"
+    ACTION_DELETE = "delete"
     
     @staticmethod
     def verify_admin_access(user_id: int, db_session) -> Tuple[bool, str]:
@@ -258,6 +260,14 @@ class AdminService:
                 ).delete()
                 db_session.commit()
                 return True, f"User {user.username} deactivated and all sessions terminated"
+            
+            elif action == AdminService.ACTION_DELETE:
+                # Protects against deleting the last admin by mistake.
+                if AdminService.verify_admin_access(user_id, db_session)[0]:
+                    return False, "Admin accounts cannot be deleted here"
+                username = user.username
+                delete_account(db_session, user)
+                return True, f"{username} and all their data have been deleted"
             
             elif action == AdminService.ACTION_RESET_PASSWORD:
                 # Don't actually reset - just log the action

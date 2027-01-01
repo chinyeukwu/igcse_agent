@@ -87,11 +87,11 @@ class EmailNotificationService:
                 server.login(self.sender_email, self.sender_password)
                 server.send_message(message)
 
-            logger.info(f"Email sent successfully to {recipient_email}")
+            logger.info("Email sent successfully")
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email to {recipient_email}: {str(e)}")
+            logger.error(f"Failed to send email: {type(e).__name__}: {str(e)}")
             return False
 
     def send_due_topics_reminder(

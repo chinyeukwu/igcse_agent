@@ -327,6 +327,11 @@
             <!-- Danger Zone -->
             <div class="profile-section">
                 <div class="section-title" style="color: oklch(0.52 0.16 15);">⚠️ Danger Zone</div>
+                <p style="margin-bottom: 16px;">Deleting your account permanently removes your profile, quiz results and chats. See the <a href="/privacy" style="color: inherit;">privacy policy</a>.</p>
+                <div class="form-group">
+                    <label for="deletePassword">Your password, to confirm</label>
+                    <input type="password" id="deletePassword" autocomplete="current-password">
+                </div>
                 <button class="btn" style="background: oklch(0.52 0.16 15); color: white;" onclick="deleteAccount()">Delete Account</button>
             </div>
         </div>
@@ -400,11 +405,20 @@
         }
 
         async function deleteAccount() {
-            if (!confirm('Are you sure? This will deactivate your account and cannot be undone.')) return;
+            const password = document.getElementById('deletePassword').value;
+            if (!password) {
+                alert('Enter your password to confirm.');
+                return;
+            }
+            if (!confirm('Delete your account and everything in it? This cannot be undone.')) return;
             try {
-                const resp = await AUTH.authFetch('/api/user', { method: 'DELETE' });
+                const resp = await AUTH.authFetch('/api/user/delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password }),
+                });
                 if (resp.ok) {
-                    alert('Your account has been deactivated.');
+                    alert('Your account and data have been deleted.');
                     AUTH.clear();
                     window.location.href = '/login';
                 } else {

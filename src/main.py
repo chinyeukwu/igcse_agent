@@ -34,6 +34,7 @@ from src.security.usage_limits import AIQuota, LoginLimiter
 from src.claude_text import text_from_content
 import src.config as config
 import src.chat_tutor as chat_tutor
+import src.privacy as privacy
 from src.chat_service import ChatService
 from src.offline import CacheManager, SyncManager, StatusDetector
 from src.quiz import QuizGenerator, QuizService
@@ -138,6 +139,7 @@ class UserRegisterInput(BaseModel):
     password: str
     full_name: Optional[str] = Field(default=None, max_length=120)
     invite_code: Optional[str] = Field(default=None, max_length=50)
+    consent: bool = False  # adult, or has a guardian's agreement
 
     @field_validator("username")
     def validate_username(cls, v):
@@ -461,13 +463,13 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
 # ===== Application Lifecycle =====
 
-async def delete_expired_chats_daily() -> None:
+async def delete_expired_data_daily() -> None:
     """Runs inside the app, so retention does not depend on the optional scheduler."""
     while True:
         try:
-            await asyncio.to_thread(ChatService.delete_expired)
+            await asyncio.to_thread(privacy.delete_expired)
         except Exception as e:
-            logger.error(f"Chat retention failed: {str(e)}")
+            logger.error(f"Deleting expired data failed: {str(e)}")
         await asyncio.sleep(24 * 60 * 60)
 
 
@@ -496,7 +498,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Failed to start notification scheduler: {str(e)}")
 
-    retention = asyncio.create_task(delete_expired_chats_daily())
+    retention = asyncio.create_task(delete_expired_data_daily())
 
     yield
 
@@ -573,6 +575,11 @@ async def login_page():
         return FileResponse(login_file)
     return HTMLResponse("<h1>Login Page Not Found</h1>", status_code=404)
 
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_page():
+    """Serve the privacy policy."""
+    return HTMLResponse(privacy.policy_page())
+
 @app.get("/quiz", response_class=HTMLResponse)
 async def quiz_page():
     """Serve the quiz interface."""
@@ -641,12 +648,20 @@ async def register(data: UserRegisterInput, db_session: DBSession = Depends(get_
                 detail="You need a valid invite code. Yours may have expired or already been used.",
             )
 
+        if not data.consent:
+            db_session.rollback()  # gives the invite back
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please confirm that you are 18 or over, or that a parent or guardian agrees.",
+            )
+
         success, error_msg, user = UserService.register_user(
             db_session,
             username=data.username,
             email=data.email,
             password=data.password,
             full_name=data.full_name,
+            policy_version=privacy.POLICY_VERSION,
         )
 
         if not success:
@@ -919,31 +934,26 @@ async def update_user_profile(
         )
 
 
-@app.delete("/api/user", status_code=status.HTTP_200_OK)
-async def delete_user_account(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
-    """Deactivate the current user's account and clear their sessions."""
-    try:
-        user = db_session.query(User).filter(User.id == current_user.id).first()
-        if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+class DeleteAccountInput(BaseModel):
+    """Confirmation for deleting an account."""
+    password: str = Field(max_length=500)
 
-        user.is_active = False
-        db_session.query(Session).filter(Session.user_id == user.id).delete()
-        ChatService.delete_all(db_session, user.id)
-        db_session.commit()
-        logger.info(f"Account deactivated for {user.username}")
-        return JSONResponse(
-            status_code=status.HTTP_200_OK,
-            content={"message": "Account deactivated"},
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Delete account error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete account",
-        )
+
+@app.post("/api/user/delete", status_code=status.HTTP_200_OK)
+def delete_user_account(
+    data: DeleteAccountInput,
+    current_user = Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
+):
+    """
+    Permanently delete the current user's account and data. Asks for the
+    password, so nobody can do it from a device that was left signed in.
+    """
+    # 400, not 401: the frontend treats 401 as an expired session.
+    if not verify_password(data.password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That password is incorrect")
+    privacy.delete_account(db_session, current_user)
+    return {"message": "Your account and data have been deleted"}
 
 
 # ===== Protected Endpoints =====
@@ -2596,7 +2606,7 @@ async def admin_user_action(
             )
         
         # Validate action
-        valid_actions = ["enable", "disable", "reset_password", "deactivate"]
+        valid_actions = ["enable", "disable", "reset_password", "deactivate", "delete"]
         if action_input.action not in valid_actions:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

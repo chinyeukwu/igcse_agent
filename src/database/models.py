@@ -87,6 +87,17 @@ class PasswordReset(Base):
     expires_at = Column(DateTime, nullable=False, index=True)
 
 
+class Consent(Base):
+    """When a user agreed to the privacy policy, and which version."""
+
+    __tablename__ = "consents"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    policy_version = Column(String(50), nullable=False)
+    agreed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class InviteCode(Base):
     """A code that lets someone create an account."""
 
