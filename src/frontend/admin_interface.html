@@ -662,6 +662,7 @@
             <ul class="admin-tabs__list">
                 <li class="admin-tabs__tab active" data-tab="dashboard">Dashboard</li>
                 <li class="admin-tabs__tab" data-tab="students">Students</li>
+                <li class="admin-tabs__tab" data-tab="invites">Invites</li>
                 <li class="admin-tabs__tab" data-tab="quizzes">Quizzes</li>
                 <li class="admin-tabs__tab" data-tab="reports">Reports</li>
                 <li class="admin-tabs__tab" data-tab="security">Security</li>
@@ -753,6 +754,47 @@
                         </thead>
                         <tbody id="admin-students-body">
                             <tr><td colspan="6" style="padding: var(--space-md); color: var(--color-text-muted);">Loading students…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Invites Tab -->
+            <section class="admin-section" data-section="invites">
+                <h2>Invites</h2>
+                <p id="invites-note" style="color: var(--color-text-muted); margin-bottom: var(--space-md);">People need an invite code to create an account. Send them the link; the code is already filled in.</p>
+
+                <div class="card">
+                    <form id="invite-form">
+                        <div class="form-group">
+                            <label for="invite-label">Who is it for? (optional)</label>
+                            <input type="text" id="invite-label" maxlength="100" placeholder="e.g. Year 10 testers">
+                        </div>
+                        <div class="form-group">
+                            <label for="invite-uses">How many people can use it</label>
+                            <input type="number" id="invite-uses" min="1" max="500" value="1" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="invite-days">Days until it expires</label>
+                            <input type="number" id="invite-days" min="1" max="365" value="14" required>
+                        </div>
+                        <button type="submit" class="btn-primary" id="invite-submit">Create invite</button>
+                    </form>
+                </div>
+
+                <div class="card" style="margin-top: var(--space-lg);">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Code</th>
+                                <th>For</th>
+                                <th>Used</th>
+                                <th>Expires</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invites-body">
+                            <tr><td colspan="5" class="muted">Loading…</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -1379,6 +1421,93 @@
             }
         }
 
+        // ===== Invites =====
+        const invitesBody = document.getElementById('invites-body');
+
+        function renderInvites(invites) {
+            if (!invites.length) {
+                invitesBody.innerHTML = '<tr><td colspan="5" class="muted">No invites yet.</td></tr>';
+                return;
+            }
+            invitesBody.innerHTML = invites.map(i => {
+                const expires = new Date(parseStamp(i.expires_at))
+                    .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                const active = i.state === 'active';
+                return `
+                    <tr data-invite-id="${Number(i.id)}" data-invite-code="${adminEsc(i.code)}">
+                        <td><code>${adminEsc(i.code)}</code></td>
+                        <td>${adminEsc(i.label || '—')}</td>
+                        <td>${Number(i.use_count)} of ${Number(i.max_uses)}</td>
+                        <td>${i.state === 'expired' ? 'Expired ' : ''}${expires}</td>
+                        <td>
+                            ${active ? '<button class="btn-secondary btn-small copy-invite">Copy link</button>' : ''}
+                            <button class="btn-danger btn-small cancel-invite">${active ? 'Cancel' : 'Remove'}</button>
+                        </td>
+                    </tr>`;
+            }).join('');
+        }
+
+        async function loadInvites() {
+            try {
+                const resp = await AUTH.authFetch('/admin/invites');
+                if (!resp.ok) throw new Error(resp.status);
+                const data = await resp.json();
+                if (!data.invite_only) {
+                    document.getElementById('invites-note').textContent =
+                        'Sign-up is open to everyone at the moment, so invites are not needed.';
+                }
+                renderInvites(data.invites);
+            } catch (err) {
+                console.error('Failed to load invites', err);
+                invitesBody.innerHTML = '<tr><td colspan="5" class="muted">Could not load invites.</td></tr>';
+            }
+        }
+
+        document.getElementById('invite-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('invite-submit');
+            btn.disabled = true;
+            try {
+                const resp = await AUTH.authFetch('/admin/invites', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        label: document.getElementById('invite-label').value.trim(),
+                        max_uses: parseInt(document.getElementById('invite-uses').value, 10),
+                        expires_in_days: parseInt(document.getElementById('invite-days').value, 10),
+                    }),
+                });
+                if (!resp.ok) throw new Error(resp.status);
+                document.getElementById('invite-form').reset();
+                await loadInvites();
+            } catch (err) {
+                alert('Could not create the invite. Please try again.');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        invitesBody.addEventListener('click', async (e) => {
+            const row = e.target.closest('tr[data-invite-id]');
+            if (!row) return;
+            if (e.target.classList.contains('copy-invite')) {
+                const link = `${window.location.origin}/login#invite=${row.dataset.inviteCode}`;
+                try {
+                    await navigator.clipboard.writeText(link);
+                    e.target.textContent = 'Copied';
+                    setTimeout(() => { e.target.textContent = 'Copy link'; }, 2000);
+                } catch (err) {
+                    prompt('Copy this link:', link); // clipboard blocked by the browser
+                }
+            } else if (e.target.classList.contains('cancel-invite')) {
+                if (!confirm('Remove this invite? Nobody else can use it. Accounts already created with it stay.')) return;
+                const resp = await AUTH.authFetch(`/admin/invites/${row.dataset.inviteId}`, { method: 'DELETE' });
+                if (!resp.ok && resp.status !== 404) alert('Could not remove the invite. Please try again.');
+                loadInvites();
+            }
+        });
+
+        TAB_LOADERS.invites = loadInvites;
         TAB_LOADERS.security = loadSecurityAlerts;
         TAB_LOADERS.system = loadSystemStats;
 

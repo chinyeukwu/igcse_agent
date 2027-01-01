@@ -35,6 +35,9 @@ chat_history_token_limit = int(os.getenv("CHAT_HISTORY_TOKEN_LIMIT", 8000))
 chat_retention_days = int(os.getenv("CHAT_RETENTION_DAYS", 30))
 
 fastapi_url = os.getenv("FASTAPI_URL", "http://localhost:8000")
+# Whether creating an account needs an invite code from an admin.
+invite_only = os.getenv("INVITE_ONLY", "true").strip().lower() != "false"
+
 # The address users open the app at; links in emails start with it.
 public_url = (os.getenv("PUBLIC_URL") or fastapi_url).rstrip("/")
 fastapi_host = os.getenv("FASTAPI_HOST", "0.0.0.0")

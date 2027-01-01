@@ -87,6 +87,20 @@ class PasswordReset(Base):
     expires_at = Column(DateTime, nullable=False, index=True)
 
 
+class InviteCode(Base):
+    """A code that lets someone create an account."""
+
+    __tablename__ = "invite_codes"
+
+    id = Column(Integer, primary_key=True)
+    code = Column(String(20), unique=True, nullable=False, index=True)
+    label = Column(String(100), default="", nullable=False)  # who it is for
+    max_uses = Column(Integer, nullable=False)
+    use_count = Column(Integer, default=0, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class AIUsage(Base):
     """How many Claude-backed requests a user made on one UTC day."""
 
