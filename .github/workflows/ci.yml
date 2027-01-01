@@ -45,7 +45,7 @@ jobs:
           # by hand; test_notifications covers the same code with a fake SMTP.
           # test_frontend_admin uses node for the JS helpers; ubuntu-latest ships
           # it, and the suite skips those checks rather than failing without it.
-          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config test_session_lifecycle test_launch_blockers test_chat_memory test_password_reset test_postgres; do
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config test_session_lifecycle test_launch_blockers test_chat_memory test_password_reset test_invites test_postgres; do
             echo "::group::$t"
             python tests/$t.py
             if [ $? -ne 0 ]; then
@@ -82,7 +82,7 @@ jobs:
       - name: Run tests
         run: |
           fail=0
-          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_notifications test_session_lifecycle test_launch_blockers test_chat_memory test_password_reset test_postgres; do
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_notifications test_session_lifecycle test_launch_blockers test_chat_memory test_password_reset test_invites test_postgres; do
             echo "::group::$t"
             python tests/$t.py || { echo "::error::$t failed"; fail=1; }
             echo "::endgroup::"
@@ -100,9 +100,14 @@ jobs:
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8000/ready
           curl --fail --silent --show-error http://127.0.0.1:8000/login > /dev/null
-          curl --fail --silent --show-error -H 'Content-Type: application/json' \
-            -d '{"username":"smoke","email":"smoke@example.com","password":"Passw0rd1"}' \
-            http://127.0.0.1:8000/auth/register
+          # Strangers cannot sign up, and the first admin comes from the command.
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -H 'Content-Type: application/json' \
+            -d '{"username":"stranger","email":"s@example.com","password":"Passw0rd1"}' \
+            http://127.0.0.1:8000/auth/register)" = 403
+          printf 'Passw0rd1\nPassw0rd1\n' | docker compose exec -T app \
+            python -m scripts.create_admin smoke --email smoke@example.com
+          curl --fail --silent --show-error --output /dev/null -H 'Content-Type: application/json' \
+            -d '{"username":"smoke","password":"Passw0rd1"}' http://127.0.0.1:8000/auth/login
           test "$(docker compose exec -T app id -u)" != 0
       - name: Show logs on failure
         if: failure()

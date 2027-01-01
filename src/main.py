@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from src.database import get_db_manager, init_database, get_session, get_db_session
 from src.auth import UserService
+from src.auth.invites import InviteService
 from src.auth.password_reset import PasswordResetService
 from src.security import InputValidator, ResponseValidator, AuditLogger
 from src.security.usage_limits import AIQuota, LoginLimiter
@@ -136,6 +137,7 @@ class UserRegisterInput(BaseModel):
     email: EmailStr
     password: str
     full_name: Optional[str] = Field(default=None, max_length=120)
+    invite_code: Optional[str] = Field(default=None, max_length=50)
 
     @field_validator("username")
     def validate_username(cls, v):
@@ -519,6 +521,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.middleware("http")
+async def check_for_new_pages(request: Request, call_next):
+    """
+    Make browsers check for a newer copy before reusing a page or script.
+
+    Without this they may show an old page for days after an update. Unchanged
+    /static files still come back as a short "not modified" reply.
+    """
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
@@ -600,6 +615,12 @@ async def admin_page():
 
 # ===== Authentication Endpoints =====
 
+@app.get("/auth/signup-info", status_code=status.HTTP_200_OK)
+async def signup_info():
+    """Tell the login page whether to ask for an invite code."""
+    return {"invite_required": config.invite_only}
+
+
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 async def register(data: UserRegisterInput, db_session: DBSession = Depends(get_db_session)):
     """
@@ -612,6 +633,14 @@ async def register(data: UserRegisterInput, db_session: DBSession = Depends(get_
         Success message with user details
     """
     try:
+        # Checked first, so a stranger cannot learn which usernames or emails
+        # exist. register_user commits the claim along with the account.
+        if config.invite_only and not InviteService.claim(db_session, data.invite_code):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You need a valid invite code. Yours may have expired or already been used.",
+            )
+
         success, error_msg, user = UserService.register_user(
             db_session,
             username=data.username,
@@ -621,6 +650,7 @@ async def register(data: UserRegisterInput, db_session: DBSession = Depends(get_
         )
 
         if not success:
+            db_session.rollback()  # gives the invite back
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=error_msg,
@@ -3500,6 +3530,46 @@ async def admin_delete_question(
         code = status.HTTP_404_NOT_FOUND if error == "Question not found" else status.HTTP_400_BAD_REQUEST
         raise HTTPException(status_code=code, detail=error)
     return JSONResponse(status_code=status.HTTP_200_OK, content={"message": "Question deleted"})
+
+
+# ===== Invites =====
+
+class InviteCreateInput(BaseModel):
+    """New invite code."""
+    label: str = Field(default="", max_length=100)
+    max_uses: int = Field(default=1, ge=1, le=500)
+    expires_in_days: int = Field(default=14, ge=1, le=365)
+
+
+@app.get("/admin/invites", status_code=status.HTTP_200_OK)
+async def admin_list_invites(current_user=Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
+    """List invite codes. Admin only."""
+    _require_admin(current_user, db_session)
+    return {"invites": InviteService.list_all(db_session), "invite_only": config.invite_only}
+
+
+@app.post("/admin/invites", status_code=status.HTTP_201_CREATED)
+async def admin_create_invite(
+    payload: InviteCreateInput,
+    current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
+):
+    """Create an invite code. Admin only."""
+    _require_admin(current_user, db_session)
+    return {"invite": InviteService.create(db_session, payload.label, payload.max_uses, payload.expires_in_days)}
+
+
+@app.delete("/admin/invites/{invite_id}", status_code=status.HTTP_200_OK)
+async def admin_cancel_invite(
+    invite_id: int,
+    current_user=Depends(get_current_user),
+    db_session: DBSession = Depends(get_db_session),
+):
+    """Cancel an invite code. Admin only."""
+    _require_admin(current_user, db_session)
+    if not InviteService.cancel(db_session, invite_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
+    return {"message": "Invite cancelled"}
 
 
 # ===== Activity feed & CSV reports (Part B2) =====

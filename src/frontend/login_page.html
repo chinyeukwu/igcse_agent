@@ -153,6 +153,11 @@
 
         <!-- Register -->
         <form id="register-form">
+            <div id="reg-invite-group">
+                <label for="reg-invite">Invite code</label>
+                <input type="text" id="reg-invite" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required>
+                <div class="hint">Sign-up is by invitation. Use the code you were sent.</div>
+            </div>
             <div>
                 <label for="reg-fullname">Full name</label>
                 <input type="text" id="reg-fullname" autocomplete="name">
@@ -210,14 +215,27 @@
             return new URLSearchParams(window.location.hash.slice(1)).get('reset') || '';
         }
         function openPage() {
+            const invite = new URLSearchParams(window.location.hash.slice(1)).get('invite');
             if (resetToken()) {
                 activate('reset');
+            } else if (invite) {
+                // An invite link ends in #invite=<code>.
+                activate('register');
+                document.getElementById('reg-invite').value = invite;
             } else if (AUTH.isAuthenticated()) {
                 window.location.href = '/dashboard';
             }
         }
         window.addEventListener('hashchange', openPage);
         openPage();
+
+        // The invite field is shown unless the server says it is not needed.
+        fetch('/auth/signup-info').then(r => r.json()).then(info => {
+            if (info.invite_required === false) {
+                document.getElementById('reg-invite-group').hidden = true;
+                document.getElementById('reg-invite').required = false;
+            }
+        }).catch(() => {});
 
         // Send a form and show the server's reply. Returns true on success.
         async function submitForm(form, url, body) {
@@ -313,10 +331,13 @@
                         email: document.getElementById('reg-email').value.trim(),
                         password: document.getElementById('reg-password').value,
                         full_name: document.getElementById('reg-fullname').value.trim() || null,
+                        invite_code: document.getElementById('reg-invite').value.trim() || null,
                     }),
                 });
                 const data = await resp.json();
                 if (resp.ok) {
+                    AUTH.clear(); // in case someone else was signed in here
+                    history.replaceState(null, '', '/login');
                     showMessage('Account created! Please sign in.', 'success');
                     document.getElementById('login-username').value =
                         document.getElementById('reg-username').value.trim();

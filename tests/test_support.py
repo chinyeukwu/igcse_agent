@@ -39,6 +39,9 @@ def use_temp_database() -> str:
     """
     global _temp_dir
 
+    # The suites sign up freely; test_invites turns invites back on.
+    os.environ["INVITE_ONLY"] = "false"
+
     if os.getenv("TEST_DATABASE_URL"):
         return _use_temp_postgres(os.environ["TEST_DATABASE_URL"])
 

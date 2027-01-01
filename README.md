@@ -112,6 +112,19 @@ sent with each message, so long chats do not keep getting more expensive.
 Chats are stored in the database and deleted after `CHAT_RETENTION_DAYS`
 (default 30), when the student clears the chat, or when they close their account.
 
+## Accounts and invites
+
+Creating an account needs an invite code, so strangers cannot sign up and spend
+your Claude credit. Admins create codes in the admin panel, under **Invites**.
+Set `INVITE_ONLY=false` to let anyone sign up.
+
+Create the first admin, or give an existing account admin access and a new
+password, from the command line:
+
+```bash
+python -m scripts.create_admin USERNAME --email you@example.com
+```
+
 ## Forgotten passwords
 
 "Forgot your username or password?" on the login page emails the user's username
@@ -160,6 +173,7 @@ python tests/test_model_config.py    # Claude model id comes from config
 python tests/test_session_lifecycle.py  # DB sessions are closed per request
 python tests/test_chat_memory.py      # conversation history, folding, deletion
 python tests/test_password_reset.py   # forgotten password links
+python tests/test_invites.py          # invite-only sign-up, creating admins
 python tests/test_postgres.py        # PostgreSQL; set TEST_DATABASE_URL for the full run
 python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```
