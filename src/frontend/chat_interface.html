@@ -699,10 +699,10 @@
         // ===== State =====
         const chatState = {
             messages: [],
+            conversationId: null, // assigned by the server
             subject: 'maths',
             difficulty: 'medium',
-            isTyping: false,
-            messageHistory: [] // For limiting to 20 messages
+            isTyping: false
         };
 
         // Sample AI responses (mock data)
@@ -782,9 +782,21 @@
             });
         });
 
-        clearBtn.addEventListener('click', () => {
-            if (confirm('Clear all messages? This cannot be undone.')) {
+        clearBtn.addEventListener('click', async () => {
+            if (chatState.isTyping) {
+                showToast('Please wait for the answer first');
+                return;
+            }
+            if (confirm('Delete this chat for good? The tutor will forget it. This cannot be undone.')) {
+                try {
+                    const response = await AUTH.authFetch('/api/chat', { method: 'DELETE' });
+                    if (!response.ok) throw new Error(response.status);
+                } catch (error) {
+                    showToast('Could not delete the chat. Please try again.');
+                    return;
+                }
                 chatState.messages = [];
+                chatState.conversationId = null;
                 messagesContainer.innerHTML = '';
                 emptyState.classList.remove('hidden');
                 showToast('Chat cleared');
@@ -829,9 +841,32 @@
         }
 
         // ===== Chat Functions =====
+        // Bring back the last conversation, which the server also remembers.
+        async function restoreChat() {
+            try {
+                const response = await AUTH.authFetch('/api/chat');
+                if (!response.ok) return;
+                const data = await response.json();
+                chatState.conversationId = data.conversation_id;
+                if (data.messages.length === 0) return;
+                chatState.messages = data.messages.map(m => ({
+                    role: m.role === 'user' ? 'user' : 'ai',
+                    content: m.content
+                }));
+                emptyState.classList.add('hidden');
+                updateMessagesDisplay();
+            } catch (error) {
+                console.error('Could not restore the chat:', error);
+            }
+        }
+        const chatRestored = restoreChat();
+
         async function sendMessage() {
             const message = chatInput.value.trim();
-            if (!message) return;
+            // One at a time: each question builds on the previous answer.
+            if (!message || chatState.isTyping) return;
+            chatState.isTyping = true;
+            await chatRestored;
 
             // Add user message
             addMessage('user', message);
@@ -852,7 +887,8 @@
                     body: JSON.stringify({
                         query: message,
                         subject: chatState.subject,
-                        difficulty: chatState.difficulty
+                        difficulty: chatState.difficulty,
+                        conversation_id: chatState.conversationId
                     })
                 });
 
@@ -866,18 +902,16 @@
                 }
 
                 const data = await response.json();
+                chatState.conversationId = data.conversation_id;
                 removeTypingIndicator();
                 addMessage('ai', data.response || data.answer || 'Unable to generate response');
 
-                // Limit to 20 messages
-                if (chatState.messages.length > 20) {
-                    chatState.messages.shift();
-                    updateMessagesDisplay();
-                }
             } catch (error) {
                 removeTypingIndicator();
                 addMessage('ai', `Sorry, I encountered an error: ${error.message}. Please try again.`);
                 console.error('API Error:', error);
+            } finally {
+                chatState.isTyping = false;
             }
         }
 
@@ -888,8 +922,7 @@
         }
 
         function updateMessagesDisplay() {
-            // Only display last 20 messages
-            const displayMessages = chatState.messages.slice(-20);
+            const displayMessages = chatState.messages.slice(-50);
             messagesContainer.innerHTML = '';
 
             displayMessages.forEach(msg => {
