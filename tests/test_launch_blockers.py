@@ -29,8 +29,8 @@ os.environ["ANTHROPIC_API_KEY"] = "sk-ant-dummy-not-a-real-key"
 from fastapi.testclient import TestClient
 
 import src.agents.chat_tutor_agent as chat_agent
-import src.agents.orchestrator as orchestrator
 import src.agents.quiz_agent as quiz_agent
+import src.chat_tutor as chat_tutor
 import src.config as config
 import src.main as main
 import src.tools.data_query as data_query
@@ -125,24 +125,24 @@ def test_tool_replies():
 def test_chat_needs_login():
     calls = []
 
-    def route(query):
-        calls.append(query)
-        return {"messages": [NS(content=BLOCKS)]}
+    def reply(*args):
+        calls.append(args)
+        return BLOCKS[1]["text"]
 
-    orchestrator.route_query = route
+    chat_tutor.answer = reply
     body = {"query": "what is a noun " + unique_suffix()}
     check("anonymous chat is refused", client.post("/api/query", json=body).status_code == 401)
     check("anonymous chat never reaches Claude", calls == [])
 
     headers = auth(new_user())
     r = client.post("/api/query", json=body, headers=headers)
-    check("signed-in chat works and hides thinking",
+    check("signed-in chat works",
           r.status_code == 200 and r.json()["response"] == BLOCKS[1]["text"])
 
-    def broken(query):
+    def broken(*args):
         raise RuntimeError("internal detail")
 
-    orchestrator.route_query = broken
+    chat_tutor.answer = broken
     r = client.post("/api/query", json={"query": "explain " + unique_suffix()}, headers=headers)
     check("a Claude failure is a 502 without internals",
           r.status_code == 502 and "internal detail" not in r.text)

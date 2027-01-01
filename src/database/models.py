@@ -198,6 +198,21 @@ class ChatHistory(Base):
 __chathist_index = Index("ix_chathist_user_session", ChatHistory.user_id, ChatHistory.session_id)
 
 
+class ChatConversation(Base):
+    """One chat; its messages are the ChatHistory rows with the same session_id."""
+
+    __tablename__ = "chat_conversations"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    session_id = Column(String(100), unique=True, nullable=False, index=True)
+    # A note on the messages up to summarized_through_id; later ones are sent in full.
+    summary = Column(Text, default="", nullable=False)
+    summarized_through_id = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
 class AdminSettings(Base):
     """Admin settings model for system configuration."""
 

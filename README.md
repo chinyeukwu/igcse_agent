@@ -100,6 +100,16 @@ PostgreSQL database that is up to date, then review the generated file:
 python -m alembic revision --autogenerate -m "describe the change"
 ```
 
+## Chat memory
+
+The tutor sees the conversation so far. Recent messages are sent in full; once
+there are 20, the oldest are condensed into a short note by
+`CLAUDE_SUMMARY_MODEL`. `CHAT_HISTORY_TOKEN_LIMIT` (default 8000) caps what is
+sent with each message, so long chats do not keep getting more expensive.
+
+Chats are stored in the database and deleted after `CHAT_RETENTION_DAYS`
+(default 30), when the student clears the chat, or when they close their account.
+
 ## Limits
 
 Set these in the environment or `.env`:
@@ -139,6 +149,7 @@ python tests/test_frontend_admin.py  # admin panel HTML/JS
 python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 python tests/test_model_config.py    # Claude model id comes from config
 python tests/test_session_lifecycle.py  # DB sessions are closed per request
+python tests/test_chat_memory.py      # conversation history, folding, deletion
 python tests/test_postgres.py        # PostgreSQL; set TEST_DATABASE_URL for the full run
 python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```

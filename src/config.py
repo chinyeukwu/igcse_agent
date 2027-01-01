@@ -24,6 +24,16 @@ anthropic_key = os.getenv("ANTHROPIC_API_KEY")
 # CLAUDE_MODEL entry in the environment/.env. tests/test_model_config.py fails
 # if any other module hardcodes one.
 claude_model = os.getenv("CLAUDE_MODEL", "claude-opus-5")
+
+# A small, cheap model for condensing the older part of long chats.
+claude_summary_model = os.getenv("CLAUDE_SUMMARY_MODEL", "claude-haiku-5-5")
+
+# Most earlier conversation, in estimated tokens, sent with a chat message.
+chat_history_token_limit = int(os.getenv("CHAT_HISTORY_TOKEN_LIMIT", 8000))
+
+# Chats are deleted after this many days.
+chat_retention_days = int(os.getenv("CHAT_RETENTION_DAYS", 30))
+
 fastapi_url = os.getenv("FASTAPI_URL", "http://localhost:8000")
 fastapi_host = os.getenv("FASTAPI_HOST", "0.0.0.0")
 fastapi_port = int(os.getenv("FASTAPI_PORT", 8000))

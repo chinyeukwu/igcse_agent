@@ -12,7 +12,7 @@ import re
 from typing import Optional, List, Dict
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, status, Depends, HTTPException, Header, Request
+from fastapi import BackgroundTasks, FastAPI, status, Depends, HTTPException, Header, Request
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse, StreamingResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +31,8 @@ from src.security import InputValidator, ResponseValidator, AuditLogger
 from src.security.usage_limits import AIQuota, LoginLimiter
 from src.claude_text import text_from_content
 import src.config as config
+import src.chat_tutor as chat_tutor
+from src.chat_service import ChatService
 from src.offline import CacheManager, SyncManager, StatusDetector
 from src.quiz import QuizGenerator, QuizService
 from src.admin import AdminService
@@ -161,7 +163,8 @@ class QueryInput(BaseModel):
     """Query request model."""
     query: str
     subject: Optional[str] = Field(default=None, max_length=50)
-    difficulty: Optional[str] = None
+    difficulty: Optional[str] = Field(default=None, max_length=20)
+    conversation_id: Optional[str] = Field(default=None, max_length=100)
 
     @field_validator("query")
     def validate_query(cls, v):
@@ -444,6 +447,16 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
 # ===== Application Lifecycle =====
 
+async def delete_expired_chats_daily() -> None:
+    """Runs inside the app, so retention does not depend on the optional scheduler."""
+    while True:
+        try:
+            await asyncio.to_thread(ChatService.delete_expired)
+        except Exception as e:
+            logger.error(f"Chat retention failed: {str(e)}")
+        await asyncio.sleep(24 * 60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle application startup and shutdown."""
@@ -469,10 +482,13 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Failed to start notification scheduler: {str(e)}")
 
+    retention = asyncio.create_task(delete_expired_chats_daily())
+
     yield
 
     # Shutdown
     logger.info("Application shutting down...")
+    retention.cancel()
     if getattr(app.state, "notification_scheduler", None):
         try:
             app.state.notification_scheduler.stop()
@@ -843,6 +859,7 @@ async def delete_user_account(current_user = Depends(get_current_user), db_sessi
 
         user.is_active = False
         db_session.query(Session).filter(Session.user_id == user.id).delete()
+        ChatService.delete_all(db_session, user.id)
         db_session.commit()
         logger.info(f"Account deactivated for {user.username}")
         return JSONResponse(
@@ -1092,120 +1109,67 @@ async def process_query(
 @app.post("/api/query", status_code=status.HTTP_200_OK)
 async def api_query(
     input_data: QueryInput,
+    background: BackgroundTasks,
     current_user = Depends(get_current_user),
     db_session: DBSession = Depends(get_db_session),
 ):
     """
-    Chat interface queries. Requires authentication: each new answer spends
-    Claude credit, so it also counts towards the user's daily limit.
+    Answer a chat message, with the conversation so far.
+
+    Without a conversation_id, or with one that no longer exists, a new
+    conversation starts; the reply says which id to send next time.
     """
-    try:
-        query = input_data.query
+    query = input_data.query
+    user_id = current_user.id
+    subject = input_data.subject or InputValidator.extract_subject(query) or "unknown"
+    difficulty = input_data.difficulty or "medium"
 
-        # Use subject/difficulty from frontend if provided, otherwise extract from query
-        subject = input_data.subject or InputValidator.extract_subject(query)
-        difficulty = input_data.difficulty or "medium"
+    conversation_id = ChatService.open(db_session, user_id, input_data.conversation_id)
+    note, history = ChatService.context(db_session, user_id, conversation_id)
 
-        # Note: Validation is handled by the agent itself
-        # Remove strict scope checking to allow the agent to handle subject validation
+    # Answers are shared between students only for an opening question. Later
+    # ones depend on the conversation: "explain that again" must never return
+    # an answer from someone else's chat.
+    is_opening = not history and not note
+    shared_key = f"[{difficulty}] {query}"
+    answer = None
+    if is_opening:
+        answer = CacheManager.get_cached_response(db_session, query=shared_key, subject=subject)
+    cached = bool(answer)
 
-        # Check connectivity
-        release_connection(db_session)
-        is_online, status_msg = await asyncio.to_thread(StatusDetector.check_with_fallback)
-
-        # Try to get cached response first
-        if is_online:
-            cached_response = CacheManager.get_cached_response(
-                db_session,
-                query=query,
-                subject=subject or "unknown",
-                language_code="en"
-            )
-            if cached_response:
-                # Handle both string and dict responses
-                cached_text = cached_response.get("response") if isinstance(cached_response, dict) else cached_response
-                cached_text = clean_response(cached_text) if cached_text else "Unable to generate response"
-                return JSONResponse(
-                    status_code=status.HTTP_200_OK,
-                    content={
-                        "response": cached_text,
-                        "cached": True,
-                    }
-                )
-
-        # Generate new response using orchestrator routing
-        require_ai_quota(db_session, current_user.id)
-
+    if not cached:
+        require_ai_quota(db_session, user_id)
         try:
-            from src.agents.orchestrator import route_query
-
-            response = await asyncio.to_thread(route_query, query)
-            logger.debug(f"Raw agent response type: {type(response)}")
-            logger.debug(f"Raw agent response: {response}")
-
-            # Extract answer from agent response
-            answer = "Unable to generate response"
-
-            if isinstance(response, dict):
-                # Check if response has 'messages' (from LangChain agent)
-                if "messages" in response and isinstance(response["messages"], list):
-                    # Get the last message (should be the final AI response)
-                    messages = response["messages"]
-                    if messages:
-                        last_msg = messages[-1]
-                        if hasattr(last_msg, 'content'):
-                            answer = last_msg.content
-                        elif isinstance(last_msg, dict) and 'content' in last_msg:
-                            answer = last_msg['content']
-                # Check if response has 'output' key
-                elif "output" in response:
-                    answer = response["output"]
-                else:
-                    answer = str(response)
-            else:
-                answer = str(response)
-
-            # Clean response to remove LaTeX notation
-            answer = clean_response(text_from_content(answer))
-            if not answer:
-                raise ValueError("Claude returned no text")
-
-            # Cache the response if online
-            if is_online:
-                CacheManager.cache_response(
-                    db_session,
-                    query=query,
-                    response=answer,
-                    subject=subject or "unknown",
-                    language_code="en"
-                )
-
-            return JSONResponse(
-                status_code=status.HTTP_200_OK,
-                content={
-                    "response": answer,
-                    "cached": False,
-                }
-            )
-        except Exception as agent_error:
-            logger.error(f"Agent error in API query: {str(agent_error)}", exc_info=True)
-            import traceback
-            logger.error(f"Full traceback: {traceback.format_exc()}")
+            answer = clean_response(await asyncio.to_thread(
+                chat_tutor.answer, query, subject, difficulty, note, history))
+        except Exception as e:
+            logger.error(f"Chat error: {type(e).__name__}: {str(e)}")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="The tutor could not answer just now. Please try again.",
             )
+        if is_opening:
+            CacheManager.cache_response(db_session, query=shared_key, response=answer, subject=subject)
 
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"API query error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An error occurred while processing your query",
-        )
+    if ChatService.save_exchange(db_session, user_id, conversation_id, query, answer):
+        background.add_task(ChatService.fold_older_messages, user_id, conversation_id)
 
-# ===== Offline & Sync Endpoints =====
+    return {"response": answer, "cached": cached, "conversation_id": conversation_id}
+
+
+@app.get("/api/chat", status_code=status.HTTP_200_OK)
+async def get_chat(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
+    """Return the user's most recent conversation, to restore the chat page."""
+    conversation_id, messages = ChatService.latest(db_session, current_user.id)
+    return {"conversation_id": conversation_id, "messages": messages}
+
+
+@app.delete("/api/chat", status_code=status.HTTP_200_OK)
+async def delete_chat(current_user = Depends(get_current_user), db_session: DBSession = Depends(get_db_session)):
+    """Permanently delete all of the user's chat messages."""
+    ChatService.delete_all(db_session, current_user.id)
+    return {"message": "Chat deleted"}
+
 
 @app.get("/status/connectivity", status_code=status.HTTP_200_OK)
 async def get_connectivity_status():
