@@ -57,7 +57,7 @@ def check(label, cond):
 def register():
     name = "reset" + unique_suffix()
     email = f"{name}@example.com"
-    r = client.post("/auth/register", json={"username": name, "email": email, "password": "OldPassw0rd"})
+    r = client.post("/auth/register", json={"username": name, "email": email, "password": "OldPassw0rd", "consent": True})
     assert r.status_code == 201, r.text
     return name, email
 

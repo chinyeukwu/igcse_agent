@@ -971,6 +971,7 @@
                         <option value="enable">Enable account</option>
                         <option value="disable">Disable account</option>
                         <option value="deactivate">Deactivate (ends all sessions)</option>
+                        <option value="delete">Delete permanently, with all data</option>
                         <option value="reset_password">Flag for password reset</option>
                     </select>
                 </div>
@@ -1151,7 +1152,10 @@
             const action = document.getElementById('action-type').value;
             const reason = document.getElementById('action-reason').value.trim();
             if (!userId) return;
-            if (!confirm(`Apply "${action}" to this user?`)) return;
+            const question = action === 'delete'
+                ? 'Permanently delete this account, its quiz results and its chats? This cannot be undone.'
+                : `Apply "${action}" to this user?`;
+            if (!confirm(question)) return;
 
             try {
                 const resp = await AUTH.authFetch(`/admin/user/${userId}/action`, {

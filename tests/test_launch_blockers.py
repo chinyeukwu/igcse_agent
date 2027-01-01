@@ -58,7 +58,7 @@ def check(label, cond):
 def new_user():
     name = "launch" + unique_suffix()
     r = client.post("/auth/register", json={
-        "username": name, "email": f"{name}@example.com", "password": PASSWORD})
+        "username": name, "email": f"{name}@example.com", "password": PASSWORD, "consent": True})
     assert r.status_code == 201, r.text
     return name
 

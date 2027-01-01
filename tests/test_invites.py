@@ -45,7 +45,7 @@ def check(label, cond):
 def register(code=None, name=None):
     name = name or "invite" + unique_suffix()
     return client.post("/auth/register", json={
-        "username": name, "email": f"{name}@example.com", "password": "Passw0rd1", "invite_code": code})
+        "username": name, "email": f"{name}@example.com", "password": "Passw0rd1", "invite_code": code, "consent": True})
 
 
 def login(name, password="Passw0rd1"):

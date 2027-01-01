@@ -172,7 +172,7 @@ def test_waiting_for_claude_frees_the_connection():
     manager = get_db_manager()
     with TestClient(main.app) as client:
         name = "pg" + unique_suffix()
-        client.post("/auth/register", json={"username": name, "email": f"{name}@example.com", "password": "Passw0rd1"})
+        client.post("/auth/register", json={"username": name, "email": f"{name}@example.com", "password": "Passw0rd1", "consent": True})
         token = client.post("/auth/login", json={"username": name, "password": "Passw0rd1"}).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
         for path in ("/quiz/generate", "/quiz/attempt/start"):

@@ -73,7 +73,7 @@ def new_claude():
 
 def student():
     name = "chat" + unique_suffix()
-    client.post("/auth/register", json={"username": name, "email": f"{name}@example.com", "password": "Passw0rd1"})
+    client.post("/auth/register", json={"username": name, "email": f"{name}@example.com", "password": "Passw0rd1", "consent": True})
     r = client.post("/auth/login", json={"username": name, "password": "Passw0rd1"}).json()
     return {"Authorization": "Bearer " + r["token"]}, r["user"]["id"]
 
@@ -207,7 +207,7 @@ def test_failures_and_deletion():
     check("expired chats are deleted", db.query(ChatHistory).filter_by(user_id=user_id).count() == 0
           and db.query(ChatConversation).filter_by(user_id=user_id).count() == 0)
     check("recent chats are kept", db.query(ChatHistory).filter_by(user_id=other_id).count() == 2)
-    client.delete("/api/user", headers=other)
+    client.post("/api/user/delete", headers=other, json={"password": "Passw0rd1"})
     check("closing an account deletes its chats", db.query(ChatHistory).filter_by(user_id=other_id).count() == 0
           and db.query(ChatConversation).filter_by(user_id=other_id).count() == 0)
     db.close()

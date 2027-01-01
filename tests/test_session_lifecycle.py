@@ -109,7 +109,7 @@ def register_and_login():
     password = "TestPassword123"
     r = client.post("/auth/register", json={
         "username": username, "email": f"{username}@example.com",
-        "password": password, "full_name": "Session Probe",
+        "password": password, "full_name": "Session Probe", "consent": True,
     })
     assert r.status_code in (200, 201), r.text
     r = client.post("/auth/login", json={"username": username, "password": password})

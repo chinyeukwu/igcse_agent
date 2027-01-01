@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy — Agentic AI Tutor</title>
+    <script src="/static/theme-manager.js"></script>
+    <style>
+        :root { --bg: #fff; --ink: #151515; --muted: #5c5c5c; --line: #d9d9d9; --link: #1a6600; }
+        @media (prefers-color-scheme: dark) { :root { --bg: #141414; --ink: #f0f0f0; --muted: #b0b0b0; --line: #3a3a3a; --link: #8fd070; } }
+        html[data-theme="light"] { --bg: #fff; --ink: #151515; --muted: #5c5c5c; --line: #d9d9d9; --link: #1a6600; }
+        html[data-theme="dark"] { --bg: #141414; --ink: #f0f0f0; --muted: #b0b0b0; --line: #3a3a3a; --link: #8fd070; }
+        body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+        h1 { font-size: 30px; line-height: 1.2; margin: 24px 0 4px; }
+        h2 { font-size: 21px; margin: 36px 0 8px; }
+        a { color: var(--link); }
+        li { margin-bottom: 6px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; vertical-align: top; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); }
+        .muted { color: var(--muted); }
+        .draft { border: 2px solid #b45309; border-radius: 8px; padding: 12px 16px; }
+        mark { padding: 0 4px; }
+    </style>
+</head>
+<body>
+<main>
+    <a href="/login">Back to sign in</a>
+    <h1>Privacy policy</h1>
+    <p class="muted">Agentic AI Tutor. Version: {{VERSION}}.</p>
+
+    <p class="draft" {{DRAFT_HIDDEN}}><strong>Draft.</strong> This policy has not been reviewed yet.</p>
+
+    <h2>The short version</h2>
+    <ul>
+        <li>We store what you need to use the tutor: your account, your quizzes and your recent chats.</li>
+        <li>The tutor is an AI, not a person. What you type to it is sent to Anthropic, the company that makes the AI.</li>
+        <li>We do not show adverts, sell your information or track you on other websites.</li>
+        <li>You can delete your account, and everything in it, at any time.</li>
+        <li>Please do not type private things, such as your address, phone number or health, into the chat or an essay.</li>
+    </ul>
+
+    <h2>Who we are</h2>
+    <p>Agentic AI Tutor is run by {{OPERATOR}}. We are responsible for your information. Contact us at {{EMAIL}}.</p>
+
+    <h2>If you are under 18</h2>
+    <p>Ask a parent or guardian to read this page with you, and only create an account if they agree. We ask you to confirm this when you sign up, and we record when you did.</p>
+    <p>Parents and guardians can contact us to see their child's information, correct it, or have it deleted. We may need to check who you are first.</p>
+
+    <h2>What we store, and for how long</h2>
+    <table>
+        <thead><tr><th scope="col">What</th><th scope="col">Kept</th></tr></thead>
+        <tbody>
+            <tr><td>Your username, email, name if you give it, when you last signed in, and when you agreed to this policy. Your password is scrambled, so we cannot read it.</td><td>Until you delete your account</td></tr>
+            <tr><td>Your quizzes, answers, scores and progress, how much you use the AI each day, and a record of reminders we send you</td><td>Until you delete your account</td></tr>
+            <tr><td>Your chats with the tutor, and short notes the AI makes so it can remember a long chat</td><td>{{CHAT_DAYS}} days, or until you clear the chat</td></tr>
+            <tr><td>Records of some questions, including ones blocked by our safety checks</td><td>{{LOG_DAYS}} days</td></tr>
+            <tr><td>A record of each sign-in, with your IP address (a number that identifies your internet connection)</td><td>Up to 2 days</td></tr>
+            <tr><td>The tutor's answer to the first question in a chat, without your name or your question, so it can be reused if someone asks the same thing</td><td>Up to 8 days, even if you delete your account</td></tr>
+        </tbody>
+    </table>
+    <p>We do not save essays sent for marking. Our server also keeps technical logs, which can include your username and IP address, and our hosting company keeps backups. These are replaced regularly.</p>
+    <p>Your browser remembers that you are signed in. We do not use advertising or tracking cookies.</p>
+
+    <h2>Why we use it</h2>
+    <p>To run the tutor, show your progress, remember your chat, send emails you need (such as a password reset), and keep the service safe. We do not use it for anything else.</p>
+
+    <h2>Who else receives it</h2>
+    <ul>
+        <li><strong>Anthropic</strong> receives your chat messages, essays and quiz requests to create a reply. We do not send your name, username or email, unless you type them yourself. Anthropic says it normally deletes this within 30 days, and does not use it to train its AI by default. It can keep messages that break its safety rules for up to 2 years. See <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">Anthropic's explanation</a>.</li>
+        <li><strong>Our hosting company</strong> stores the information for us: {{HOSTING}}.</li>
+        <li><strong>Our email provider</strong> delivers the emails we send you.</li>
+    </ul>
+    <p>These companies may handle information outside your country. The tutor's administrators can see accounts, quiz results and questions flagged by our safety checks. We may also share information if the law requires it, or to protect someone from serious harm.</p>
+
+    <h2>Your choices</h2>
+    <ul>
+        <li><strong>Delete your chats:</strong> use Clear on the chat page.</li>
+        <li><strong>Delete your account:</strong> use Delete Account on your profile page. This happens straight away and cannot be undone. Copies in backups go when the backups are replaced.</li>
+        <li><strong>See, correct or move your information, or object to how we use it:</strong> email {{EMAIL}}.</li>
+    </ul>
+    <p>Your rights depend on where you live. You can also complain to your country's data protection authority.</p>
+
+    <h2>Using an AI tutor safely</h2>
+    <p>The AI can be wrong, so check important answers with your teacher or textbook. It is not a counsellor. If something is worrying you, talk to an adult you trust.</p>
+
+    <h2>Changes</h2>
+    <p>If we change this policy in a way that matters, we will tell you before the change applies.</p>
+</main>
+</body>
+</html>

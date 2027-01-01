@@ -10,7 +10,7 @@ from typing import Optional, Tuple
 from sqlalchemy.orm import Session as SQLSession
 from sqlalchemy.exc import IntegrityError
 
-from src.database.models import User, Session
+from src.database.models import Consent, User, Session
 from src.auth.password_utils import hash_password, verify_password, validate_password_strength
 from src.auth.session_manager import SessionManager
 
@@ -27,6 +27,7 @@ class UserService:
         email: str,
         password: str,
         full_name: Optional[str] = None,
+        policy_version: Optional[str] = None,
     ) -> Tuple[bool, Optional[str], Optional[User]]:
         """
         Register a new user.
@@ -37,6 +38,7 @@ class UserService:
             email: Valid email address
             password: Password (must meet security requirements)
             full_name: User's full name (optional)
+            policy_version: Privacy policy version the user agreed to (optional)
 
         Returns:
             Tuple of (success: bool, error_message: Optional[str], user: Optional[User])
@@ -81,6 +83,9 @@ class UserService:
             )
 
             db_session.add(new_user)
+            if policy_version:
+                db_session.flush()  # assigns new_user.id
+                db_session.add(Consent(user_id=new_user.id, policy_version=policy_version))
             db_session.commit()
 
             logger.info(f"User registered successfully: {username}")

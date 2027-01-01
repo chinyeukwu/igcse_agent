@@ -125,6 +125,17 @@ password, from the command line:
 python -m scripts.create_admin USERNAME --email you@example.com
 ```
 
+## Privacy
+
+- `/privacy` is a **draft** policy in `src/frontend/privacy.html`. Set
+  `OPERATOR_NAME`, `PRIVACY_EMAIL` and `HOSTING_DETAILS` to fill in the gaps, and
+  `PRIVACY_POLICY_REVIEWED=true` once someone qualified has checked it.
+- Sign-up records that the person is an adult or has a guardian's agreement.
+- Users can delete their account from their profile, and admins can delete one
+  from the admin panel. Everything linked to the account goes with it.
+- Expired records are deleted daily (`src/privacy.py`). If you change what is
+  stored or for how long, update the policy and `POLICY_VERSION`.
+
 ## Forgotten passwords
 
 "Forgot your username or password?" on the login page emails the user's username
@@ -174,6 +185,7 @@ python tests/test_session_lifecycle.py  # DB sessions are closed per request
 python tests/test_chat_memory.py      # conversation history, folding, deletion
 python tests/test_password_reset.py   # forgotten password links
 python tests/test_invites.py          # invite-only sign-up, creating admins
+python tests/test_privacy.py          # consent, account deletion, data retention
 python tests/test_postgres.py        # PostgreSQL; set TEST_DATABASE_URL for the full run
 python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```

@@ -35,6 +35,12 @@ chat_history_token_limit = int(os.getenv("CHAT_HISTORY_TOKEN_LIMIT", 8000))
 chat_retention_days = int(os.getenv("CHAT_RETENTION_DAYS", 30))
 
 fastapi_url = os.getenv("FASTAPI_URL", "http://localhost:8000")
+# Filled in on the privacy policy page. Gaps are highlighted there until set.
+operator_name = os.getenv("OPERATOR_NAME", "").strip()
+privacy_email = os.getenv("PRIVACY_EMAIL", "").strip()
+hosting_details = os.getenv("HOSTING_DETAILS", "").strip()
+privacy_policy_reviewed = os.getenv("PRIVACY_POLICY_REVIEWED", "false").strip().lower() == "true"
+
 # Whether creating an account needs an invite code from an admin.
 invite_only = os.getenv("INVITE_ONLY", "true").strip().lower() != "false"
 

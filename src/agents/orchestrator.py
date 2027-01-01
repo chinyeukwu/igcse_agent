@@ -38,17 +38,17 @@ def detect_intent(query: str) -> str:
     # Check for quiz keywords first (more specific)
     for keyword in QUIZ_KEYWORDS:
         if keyword in query_lower:
-            logger.info(f"Detected quiz intent: {query[:50]}")
+            logger.info("Detected quiz intent")
             return "quiz"
 
     # Check for tutoring keywords
     for keyword in TUTORING_KEYWORDS:
         if keyword in query_lower:
-            logger.info(f"Detected tutoring intent: {query[:50]}")
+            logger.info("Detected tutoring intent")
             return "tutoring"
 
     # Default to tutoring for most educational questions
-    logger.info(f"Defaulting to tutoring intent: {query[:50]}")
+    logger.info("Defaulting to tutoring intent")
     return "tutoring"
 
 
