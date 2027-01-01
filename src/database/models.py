@@ -76,6 +76,17 @@ class LoginFailure(Base):
     attempted_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
 
+class PasswordReset(Base):
+    """An unused password reset link; the row is deleted when it is used."""
+
+    __tablename__ = "password_resets"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
 class AIUsage(Base):
     """How many Claude-backed requests a user made on one UTC day."""
 

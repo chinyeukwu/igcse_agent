@@ -90,6 +90,10 @@
         .msg { padding: 12px; border-radius: var(--radius-md); font-size: 14px; display: none; }
         .msg.error { display: block; background: color-mix(in oklch, var(--color-error) 15%, transparent); color: var(--color-error); }
         .msg.success { display: block; background: color-mix(in oklch, var(--color-success) 15%, transparent); color: var(--color-success); }
+        .link {
+            background: none; border: none; padding: 8px; align-self: center; cursor: pointer;
+            color: var(--color-ink); font: inherit; font-size: 14px; text-decoration: underline;
+        }
         .hint { font-size: 12px; color: var(--color-text-muted); margin-top: 4px; }
     </style>
 </head>
@@ -105,7 +109,7 @@
             <button class="tab" id="tab-register" type="button">Create Account</button>
         </div>
 
-        <div class="msg" id="message"></div>
+        <div class="msg" id="message" role="status"></div>
 
         <!-- Login -->
         <form id="login-form" class="active">
@@ -118,6 +122,33 @@
                 <input type="password" id="login-password" autocomplete="current-password" required>
             </div>
             <button class="submit" type="submit" id="login-submit">Sign In</button>
+            <button class="link" type="button" id="forgot-link">Forgot your username or password?</button>
+        </form>
+
+        <!-- Ask for a reset link -->
+        <form id="forgot-form">
+            <p class="hint">Enter the email you signed up with. We'll send your username and a link to choose a new password.</p>
+            <div>
+                <label for="forgot-email">Email</label>
+                <input type="email" id="forgot-email" autocomplete="email" required>
+            </div>
+            <button class="submit" type="submit">Send reset link</button>
+            <button class="link" type="button" data-back>Back to sign in</button>
+        </form>
+
+        <!-- Choose a new password (opened from the emailed link) -->
+        <form id="reset-form">
+            <div>
+                <label for="reset-password">New password</label>
+                <input type="password" id="reset-password" autocomplete="new-password" required>
+                <div class="hint">At least 8 characters, with an uppercase letter, a lowercase letter, and a digit.</div>
+            </div>
+            <div>
+                <label for="reset-confirm">Type it again</label>
+                <input type="password" id="reset-confirm" autocomplete="new-password" required>
+            </div>
+            <button class="submit" type="submit">Change password</button>
+            <button class="link" type="button" id="new-link">Ask for a new link</button>
         </form>
 
         <!-- Register -->
@@ -161,19 +192,80 @@
 
         function activate(which) {
             clearMessage();
-            const isLogin = which === 'login';
-            tabLogin.classList.toggle('active', isLogin);
-            tabRegister.classList.toggle('active', !isLogin);
-            loginForm.classList.toggle('active', isLogin);
-            registerForm.classList.toggle('active', !isLogin);
+            tabLogin.classList.toggle('active', which === 'login');
+            tabRegister.classList.toggle('active', which === 'register');
+            for (const name of ['login', 'register', 'forgot', 'reset']) {
+                document.getElementById(name + '-form').classList.toggle('active', which === name);
+            }
         }
         tabLogin.addEventListener('click', () => activate('login'));
         tabRegister.addEventListener('click', () => activate('register'));
 
-        // Already signed in? Go to dashboard.
-        if (AUTH.isAuthenticated()) {
-            window.location.href = '/dashboard';
+        document.getElementById('forgot-link').addEventListener('click', () => activate('forgot'));
+        document.getElementById('new-link').addEventListener('click', () => activate('forgot'));
+        document.querySelector('[data-back]').addEventListener('click', () => activate('login'));
+
+        // An emailed link ends in #reset=<token>. It works even when signed in.
+        function resetToken() {
+            return new URLSearchParams(window.location.hash.slice(1)).get('reset') || '';
         }
+        function openPage() {
+            if (resetToken()) {
+                activate('reset');
+            } else if (AUTH.isAuthenticated()) {
+                window.location.href = '/dashboard';
+            }
+        }
+        window.addEventListener('hashchange', openPage);
+        openPage();
+
+        // Send a form and show the server's reply. Returns true on success.
+        async function submitForm(form, url, body) {
+            clearMessage();
+            const btn = form.querySelector('.submit');
+            btn.disabled = true;
+            try {
+                const resp = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const data = await resp.json();
+                const text = resp.ok ? data.message
+                    : (typeof data.detail === 'string' ? data.detail : 'Please check what you entered and try again.');
+                if (resp.ok) activate('login');
+                showMessage(text, resp.ok ? 'success' : 'error');
+                return resp.ok;
+            } catch (err) {
+                showMessage('Could not reach the server. Please try again.', 'error');
+                return false;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        const forgotForm = document.getElementById('forgot-form');
+        forgotForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitForm(forgotForm, '/auth/forgot-password', {
+                email: document.getElementById('forgot-email').value.trim(),
+            });
+        });
+
+        const resetForm = document.getElementById('reset-form');
+        resetForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const password = document.getElementById('reset-password').value;
+            if (password !== document.getElementById('reset-confirm').value) {
+                showMessage('The two passwords do not match.', 'error');
+                return;
+            }
+            if (await submitForm(resetForm, '/auth/reset-password', { token: resetToken(), password })) {
+                resetForm.reset();
+                AUTH.clear(); // the reset signed out every device, including this one
+                history.replaceState(null, '', '/login');
+            }
+        });
 
         // Login
         loginForm.addEventListener('submit', async (e) => {

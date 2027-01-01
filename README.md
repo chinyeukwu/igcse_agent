@@ -84,6 +84,8 @@ On a hosted server, set these and point the health check at `/ready`:
 | `DATABASE_URL` | the provider's PostgreSQL connection string |
 | `ANTHROPIC_API_KEY` | your key, stored as a secret |
 | `CLAUDE_MODEL` | optional, see below |
+| `PUBLIC_URL` | the address users open, such as `https://tutor.example.com`; used in emailed links |
+| `SENDER_EMAIL`, `SENDER_PASSWORD` | the account that sends password reset emails |
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | default 5 and 10; keep the total under the server's connection limit |
 | `FORWARDED_ALLOW_IPS` | the provider's proxy address, so login limits see real client addresses |
 
@@ -109,6 +111,13 @@ sent with each message, so long chats do not keep getting more expensive.
 
 Chats are stored in the database and deleted after `CHAT_RETENTION_DAYS`
 (default 30), when the student clears the chat, or when they close their account.
+
+## Forgotten passwords
+
+"Forgot your username or password?" on the login page emails the user's username
+and a single-use link that lasts 60 minutes. It needs `SENDER_EMAIL` and
+`SENDER_PASSWORD` (for Gmail, an app password), and on a hosted server
+`PUBLIC_URL`, the address the link should open.
 
 ## Limits
 
@@ -150,6 +159,7 @@ python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 python tests/test_model_config.py    # Claude model id comes from config
 python tests/test_session_lifecycle.py  # DB sessions are closed per request
 python tests/test_chat_memory.py      # conversation history, folding, deletion
+python tests/test_password_reset.py   # forgotten password links
 python tests/test_postgres.py        # PostgreSQL; set TEST_DATABASE_URL for the full run
 python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```

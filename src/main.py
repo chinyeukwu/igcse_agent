@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from src.database import get_db_manager, init_database, get_session, get_db_session
 from src.auth import UserService
+from src.auth.password_reset import PasswordResetService
 from src.security import InputValidator, ResponseValidator, AuditLogger
 from src.security.usage_limits import AIQuota, LoginLimiter
 from src.claude_text import text_from_content
@@ -157,6 +158,17 @@ class UserLoginInput(BaseModel):
     """User login request model."""
     username: str
     password: str
+
+
+class ForgotPasswordInput(BaseModel):
+    """Request for a password reset link."""
+    email: EmailStr
+
+
+class ResetPasswordInput(BaseModel):
+    """New password, with the token from the emailed link."""
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=500)
 
 
 class QueryInput(BaseModel):
@@ -727,6 +739,33 @@ async def logout(authorization: Optional[str] = Header(None), db_session: DBSess
     )
 
 
+@app.post("/auth/forgot-password", status_code=status.HTTP_200_OK)
+async def forgot_password(data: ForgotPasswordInput, background: BackgroundTasks):
+    """Email a reset link. The reply is the same whether or not the account exists."""
+    if not PasswordResetService.email_is_configured():
+        logger.error("Password reset requested, but SENDER_EMAIL and SENDER_PASSWORD are not set")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset emails are not available right now. Please contact support.",
+        )
+    background.add_task(PasswordResetService.send_link, data.email)
+    return {"message": "If that email has an account, a reset link is on its way. "
+                       "It can take a few minutes; check your spam folder too."}
+
+
+@app.post("/auth/reset-password", status_code=status.HTTP_200_OK)
+def reset_password(data: ResetPasswordInput, db_session: DBSession = Depends(get_db_session)):
+    """Set a new password using an emailed link."""
+    try:
+        error = PasswordResetService.reset(db_session, data.token, data.password)
+    except ValueError as e:
+        db_session.rollback()
+        error = str(e)
+    if error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
+    return {"message": "Your password has been changed. Please sign in."}
+
+
 # ===== User Profile Endpoints =====
 
 class UserProfileUpdateInput(BaseModel):
@@ -831,6 +870,7 @@ async def update_user_profile(
             db_session.query(Session).filter(
                 Session.user_id == user.id, Session.token != token
             ).delete(synchronize_session=False)
+            PasswordResetService.revoke(db_session, user.id)
             updated.append("password")
 
         db_session.commit()
