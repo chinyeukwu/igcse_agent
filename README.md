@@ -4,7 +4,7 @@
 
 An adaptive learning platform for Pearson Edexcel IGCSE students. A FastAPI
 backend serves AI‑generated quizzes, a chat tutor, progress analytics, and an
-admin panel, backed by SQLite. Quizzes are generated and essays evaluated with
+admin panel, backed by SQLite or PostgreSQL. Quizzes are generated and essays evaluated with
 Anthropic Claude; quiz questions are modelled on real Pearson past papers.
 
 ## Features
@@ -20,7 +20,7 @@ Anthropic Claude; quiz questions are modelled on real Pearson past papers.
 
 ## Tech stack
 
-FastAPI · SQLAlchemy + SQLite · Anthropic Claude (`claude-opus-5` by default) ·
+FastAPI · SQLAlchemy + SQLite/PostgreSQL · Anthropic Claude (`claude-opus-5` by default) ·
 custom HTML/CSS/JS frontend (served from `src/frontend/`).
 
 ## Prerequisites
@@ -65,6 +65,41 @@ Then open:
 The first account you create is a normal student. Grant admin via the database
 (`users.role = 'admin'`) if you need the admin panel.
 
+## PostgreSQL and Docker
+
+SQLite is the default for local development. Set `DATABASE_URL` to use
+PostgreSQL instead; the schema is created and upgraded at startup.
+
+With [Docker](https://www.docker.com/products/docker-desktop/) installed, this
+starts the app and a PostgreSQL server at http://127.0.0.1:8000:
+
+```bash
+docker compose up --build
+```
+
+On a hosted server, set these and point the health check at `/ready`:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | the provider's PostgreSQL connection string |
+| `ANTHROPIC_API_KEY` | your key, stored as a secret |
+| `CLAUDE_MODEL` | optional, see below |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | default 5 and 10; keep the total under the server's connection limit |
+| `FORWARDED_ALLOW_IPS` | the provider's proxy address, so login limits see real client addresses |
+
+Load the past-paper questions into a new database (run where the SQLite file is):
+
+```bash
+python -m scripts.copy_sqlite_to_postgres --questions-only
+```
+
+After changing `src/database/models.py`, create a migration against a
+PostgreSQL database that is up to date, then review the generated file:
+
+```bash
+python -m alembic revision --autogenerate -m "describe the change"
+```
+
 ## Limits
 
 Set these in the environment or `.env`:
@@ -104,6 +139,7 @@ python tests/test_frontend_admin.py  # admin panel HTML/JS
 python tests/test_notifications.py   # email/SMS building, with a fake SMTP
 python tests/test_model_config.py    # Claude model id comes from config
 python tests/test_session_lifecycle.py  # DB sessions are closed per request
+python tests/test_postgres.py        # PostgreSQL; set TEST_DATABASE_URL for the full run
 python tests/test_launch_blockers.py  # auth, limits, Claude replies, study endpoints
 ```
 
@@ -129,10 +165,9 @@ Project documentation lives in `docs/`.
 
 ## Notes & known follow‑ups
 
-- **Storage:** SQLite (single file at `data/igcse_tutor.db`). A Postgres/Supabase
-  migration is a future step, not required for local use.
+- **Storage:** SQLite locally (single file at `data/igcse_tutor.db`), PostgreSQL
+  when hosted. SQLite files do not get column changes; recreate them.
 - **Notifications** are off by default. Set SMTP vars and
   `ENABLE_NOTIFICATION_SCHEDULER=true` to enable the daily/weekly jobs
   (`apscheduler` required; `twilio` optional for SMS).
-- **Deployment** (Docker/CI/hosting) is intentionally out of scope of the current
-  build; the app is run locally as above.
+- **Deployment:** the Docker image is ready to host; no provider is set up yet.

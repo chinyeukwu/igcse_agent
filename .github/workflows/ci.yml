@@ -45,7 +45,7 @@ jobs:
           # by hand; test_notifications covers the same code with a fake SMTP.
           # test_frontend_admin uses node for the JS helpers; ubuntu-latest ships
           # it, and the suite skips those checks rather than failing without it.
-          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config test_session_lifecycle test_launch_blockers; do
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_frontend_admin test_notifications test_model_config test_session_lifecycle test_launch_blockers test_postgres; do
             echo "::group::$t"
             python tests/$t.py
             if [ $? -ne 0 ]; then
@@ -55,3 +55,55 @@ jobs:
             echo "::endgroup::"
           done
           exit $fail
+
+  postgres:
+    name: Run test suite on PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s --health-retries 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHONPATH: ${{ github.workspace }}
+      # Each suite creates and drops its own database on this server.
+      TEST_DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - run: pip install -r requirements.txt
+      - name: Run tests
+        run: |
+          fail=0
+          for t in test_phase1 test_phase2 test_phase3 test_phase4 test_phase5 test_admin_tabs test_notifications test_session_lifecycle test_launch_blockers test_postgres; do
+            echo "::group::$t"
+            python tests/$t.py || { echo "::error::$t failed"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  docker:
+    name: Build and start the Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the app and PostgreSQL
+        run: docker compose up --build --detach --wait --wait-timeout 120
+      - name: Check that it works
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8000/ready
+          curl --fail --silent --show-error http://127.0.0.1:8000/login > /dev/null
+          curl --fail --silent --show-error -H 'Content-Type: application/json' \
+            -d '{"username":"smoke","email":"smoke@example.com","password":"Passw0rd1"}' \
+            http://127.0.0.1:8000/auth/register
+          test "$(docker compose exec -T app id -u)" != 0
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

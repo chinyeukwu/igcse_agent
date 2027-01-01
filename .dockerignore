@@ -1,0 +1,11 @@
+# Only what the Dockerfile copies is sent to the build. Listing what to allow
+# means secrets and local data stay out even when new files appear.
+*
+!requirements.txt
+!alembic.ini
+!migrations
+!scripts
+!src
+**/__pycache__
+**/*.pyc
+**/.env*

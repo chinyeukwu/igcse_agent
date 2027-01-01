@@ -132,7 +132,7 @@ class UserRegisterInput(BaseModel):
     username: str
     email: EmailStr
     password: str
-    full_name: Optional[str] = None
+    full_name: Optional[str] = Field(default=None, max_length=120)
 
     @field_validator("username")
     def validate_username(cls, v):
@@ -160,7 +160,7 @@ class UserLoginInput(BaseModel):
 class QueryInput(BaseModel):
     """Query request model."""
     query: str
-    subject: Optional[str] = None
+    subject: Optional[str] = Field(default=None, max_length=50)
     difficulty: Optional[str] = None
 
     @field_validator("query")
@@ -206,9 +206,10 @@ class QuizGenerateInput(BaseModel):
 
 class QuizSubmitInput(BaseModel):
     """Quiz submission request model."""
-    subject: str
-    difficulty: str
-    topic: str
+    # Lengths match the columns: PostgreSQL enforces them, SQLite does not.
+    subject: str = Field(max_length=50)
+    difficulty: str = Field(max_length=20)
+    topic: str = Field(max_length=150)
     questions: list  # Raw questions from generation
     user_answers: list  # List of answer indices (0-3)
     time_taken_seconds: Optional[int] = None
@@ -216,8 +217,8 @@ class QuizSubmitInput(BaseModel):
 
 class QuizAttemptStartInput(BaseModel):
     """Start a new quiz attempt."""
-    subject: str
-    difficulty: Optional[str] = None  # If None, use recommended from profile
+    subject: str = Field(max_length=50)
+    difficulty: Optional[str] = Field(default=None, max_length=20)  # If None, use recommended from profile
     question_count: int = 5
 
 
@@ -268,12 +269,12 @@ class AdminDataExportInput(BaseModel):
 
 class AdminQuestionCreateInput(BaseModel):
     """Create a question-bank entry (admin)."""
-    subject: str
+    subject: str = Field(max_length=50)
     question_text: str
-    question_type: str = "short_answer"
-    difficulty_level: str = "medium"
+    question_type: str = Field(default="short_answer", max_length=50)
+    difficulty_level: str = Field(default="medium", max_length=20)
     marks_total: Optional[int] = None
-    paper_code: str = "manual"
+    paper_code: str = Field(default="manual", max_length=10)
     paper_number: int = 1
     question_number: int = 0
     correct_answer: Optional[str] = None
@@ -282,12 +283,12 @@ class AdminQuestionCreateInput(BaseModel):
 
 class AdminQuestionUpdateInput(BaseModel):
     """Update a question-bank entry (admin); all fields optional."""
-    subject: Optional[str] = None
+    subject: Optional[str] = Field(default=None, max_length=50)
     question_text: Optional[str] = None
-    question_type: Optional[str] = None
-    difficulty_level: Optional[str] = None
+    question_type: Optional[str] = Field(default=None, max_length=50)
+    difficulty_level: Optional[str] = Field(default=None, max_length=20)
     marks_total: Optional[int] = None
-    paper_code: Optional[str] = None
+    paper_code: Optional[str] = Field(default=None, max_length=10)
     correct_answer: Optional[str] = None
     marking_scheme: Optional[str] = None
 
@@ -372,6 +373,17 @@ def get_current_user(token: str = Depends(get_auth_token), db_session: DBSession
         )
 
 
+def release_connection(db_session: DBSession) -> None:
+    """
+    Hand the request's connection back to the pool before a slow wait.
+
+    A session keeps its connection until the transaction ends. Holding one for
+    the length of a Claude call would let a few slow answers use up the pool.
+    The session reconnects by itself on next use.
+    """
+    db_session.commit()
+
+
 def require_ai_quota(db_session: DBSession, user_id: int) -> None:
     """Count a request that will call Claude, or raise 429 at the daily limit."""
     if not AIQuota.try_consume(db_session, user_id):
@@ -379,6 +391,7 @@ def require_ai_quota(db_session: DBSession, user_id: int) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="You have reached today's limit for AI requests. Please try again tomorrow.",
         )
+    release_connection(db_session)
 
 
 # ===== Logging Middleware =====
@@ -702,7 +715,7 @@ async def logout(authorization: Optional[str] = Header(None), db_session: DBSess
 
 class UserProfileUpdateInput(BaseModel):
     """Editable user profile fields (all optional)."""
-    full_name: Optional[str] = None
+    full_name: Optional[str] = Field(default=None, max_length=120)
     theme_preference: Optional[str] = None
     password: Optional[str] = None
     current_password: Optional[str] = None  # required when changing password
@@ -910,6 +923,7 @@ async def process_query(
 
         # ===== PHASE 2: CONNECTIVITY CHECK AND OFFLINE CACHE =====
 
+        release_connection(db_session)
         is_online, status_msg = await asyncio.to_thread(StatusDetector.check_with_fallback)
         logger.info(f"Connectivity status for user {current_user.username}: {status_msg}")
 
@@ -1096,6 +1110,7 @@ async def api_query(
         # Remove strict scope checking to allow the agent to handle subject validation
 
         # Check connectivity
+        release_connection(db_session)
         is_online, status_msg = await asyncio.to_thread(StatusDetector.check_with_fallback)
 
         # Try to get cached response first
@@ -1737,6 +1752,8 @@ async def start_quiz_attempt(
         )
 
         # Generate questions
+        attempt_id = attempt.id
+        release_connection(db_session)
         success, questions, error = await asyncio.to_thread(
             QuizGenerator.generate_quiz,
             subject=quiz_input.subject,
@@ -1750,12 +1767,12 @@ async def start_quiz_attempt(
                 detail=f"Failed to generate quiz: {error}"
             )
 
-        logger.info(f"Quiz attempt {attempt.id} started for {current_user.username}")
+        logger.info(f"Quiz attempt {attempt_id} started for {current_user.username}")
 
         return JSONResponse(
             status_code=status.HTTP_201_CREATED,
             content={
-                "attempt_id": attempt.id,
+                "attempt_id": attempt_id,
                 "subject": quiz_input.subject,
                 "difficulty": difficulty,
                 "question_count": len(questions),
@@ -3577,7 +3594,9 @@ async def admin_report_weak_topics(
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def health_check():
     """
-    Health check endpoint (public).
+    Health check endpoint (public). Only says the process is up; /ready also
+    checks the database. Kept separate so that a host which restarts unhealthy
+    instances does not restart them all during a database outage.
 
     Returns:
         Health status
@@ -3587,3 +3606,16 @@ async def health_check():
         content={"status": "healthy"},
     )
 
+
+@app.get("/ready", status_code=status.HTTP_200_OK)
+def readiness_check():
+    """Report whether the app can reach its database (public)."""
+    try:
+        get_db_manager().ping()
+    except Exception as e:
+        logger.error(f"Readiness check failed: {type(e).__name__}")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unavailable"},
+        )
+    return {"status": "ready"}

@@ -94,8 +94,39 @@ class QuizGenerator:
                     cls._pearson_questions = json.load(f)
                 logger.info("Loaded extracted Pearson questions cache")
             except Exception:
-                cls._pearson_questions = {}
+                # No cache file, as on a hosted server: use the question bank.
+                # Not kept, so questions added later are picked up.
+                return cls._pearson_questions_from_database()
         return cls._pearson_questions
+
+    @staticmethod
+    def _pearson_questions_from_database() -> Dict[str, List[Dict]]:
+        """Build the same structure as the cache file from paper_questions."""
+        from src.database import get_session
+        from src.database.models import PaperQuestion
+        from src.papers.question_extractor import reference_to_generator_subject
+
+        questions: Dict[str, List[Dict]] = {}
+        db = get_session()
+        try:
+            for row in db.query(PaperQuestion).order_by(PaperQuestion.id):
+                try:
+                    details = json.loads(row.options_json or "{}")
+                except ValueError:
+                    details = {}
+                if not isinstance(details, dict):
+                    details = {}  # a list of multiple-choice options
+                questions.setdefault(reference_to_generator_subject(row.subject), []).append({
+                    "question_text": row.question_text[:400],
+                    "command_word": details.get("command_word", ""),
+                    "marks": row.marks_total,
+                })
+        except Exception as e:
+            logger.warning(f"Could not read the question bank: {e}")
+            return {}
+        finally:
+            db.close()
+        return questions
 
     @classmethod
     def _build_pearson_questions_context(cls, subject_lower: str, max_examples: int = 4) -> str:

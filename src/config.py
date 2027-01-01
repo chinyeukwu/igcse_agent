@@ -33,8 +33,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-# Database path (SQLite)
+# PostgreSQL connection string. Set it on a hosted server; leave it unset to use
+# the SQLite file below for local development.
+database_url = os.getenv("DATABASE_URL", "").strip()
+
+# Database path (SQLite), used only when DATABASE_URL is unset
 database_path = os.getenv("DATABASE_PATH", str(DATA_DIR / "igcse_tutor.db"))
+
+# PostgreSQL connection pool. Keep size + overflow under the server's limit.
+db_pool_size = int(os.getenv("DB_POOL_SIZE", 5))
+db_max_overflow = int(os.getenv("DB_MAX_OVERFLOW", 10))
 
 # ===== Authentication Configuration =====
 # Token expiration time in hours
