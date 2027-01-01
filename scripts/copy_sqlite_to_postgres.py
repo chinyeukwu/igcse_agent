@@ -21,7 +21,7 @@ import src.config as config
 from src.database.db_init import DatabaseManager
 from src.database.models import Base
 
-NEVER_COPIED = {"sessions", "login_failures", "ai_usage", "offline_cache"}
+NEVER_COPIED = {"sessions", "login_failures", "password_resets", "ai_usage", "offline_cache"}
 
 
 def copy(source: Path, target: DatabaseManager, questions_only: bool) -> dict[str, int]:
